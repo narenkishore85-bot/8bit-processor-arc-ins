@@ -94,7 +94,7 @@ For bit-level encodings, operand conventions, and flag timing rules, see the [Au
 
 ```text
 .
-├── .github/workflows/ci.yml   # GitHub Actions verification workflow
+├── .github/workflows/verify.yml # GitHub Actions verification workflow
 ├── assembler/                 # Two-pass Python assembler, unit tests, and .asm programs
 ├── docs/
 │   ├── assets/mnx8-logo.svg   # Project wordmark
