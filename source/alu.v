@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-`include "../include/alu_ops.vh"
+`include "alu_ops.vh"
 
 module alu
 (

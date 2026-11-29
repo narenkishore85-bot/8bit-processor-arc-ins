@@ -1,11 +1,20 @@
 `timescale 1ns / 1ps
 
-`include "../include/opcodes.vh"
+`include "opcodes.vh"
 
 module processor_core
+#(
+    parameter MEM_FILE = "mem/program.mem"
+)
 (
-    input wire clk,
-    input wire reset
+    input  wire        clk,
+    input  wire        reset,
+    input  wire [2:0]  dbg_reg_addr,
+    output wire [7:0]  dbg_pc,
+    output wire [15:0] dbg_instruction,
+    output wire [7:0]  dbg_reg_data,
+    output wire [3:0]  dbg_flags,
+    output wire        dbg_halted
 );
 
     //========================================================
@@ -24,11 +33,11 @@ module processor_core
     // Decoder Outputs
     //========================================================
 
-    wire [4:0] opcode;
-    wire [2:0] rd;
-    wire [2:0] rs1;
-    wire [2:0] rs2;
-    wire [7:0] immediate;
+    wire [4:0]  opcode;
+    wire [2:0]  rd;
+    wire [2:0]  rs1;
+    wire [2:0]  rs2;
+    wire [7:0]  immediate;
     wire [10:0] jump_addr;
 
     //========================================================
@@ -63,6 +72,7 @@ module processor_core
     wire zero;
     wire negative;
     wire overflow;
+
     //========================================================
     // Control Signals
     //========================================================
@@ -97,7 +107,11 @@ module processor_core
     // Instruction Memory
     //========================================================
 
-    instruction_memory IMEM
+    instruction_memory
+    #(
+        .MEM_FILE(MEM_FILE)
+    )
+    IMEM
     (
         .clk(clk),
         .address(pc),
@@ -124,26 +138,26 @@ module processor_core
     //========================================================
 
     control_unit CONTROL
-(
-    .opcode(opcode),
+    (
+        .opcode(opcode),
 
-    .zero(zero),
-    .carry(carry),
-    .negative(negative),
+        .zero(zero),
+        .carry(carry),
+        .negative(negative),
 
-    .reg_write(reg_write),
-    .mem_write(mem_write),
-    .mem_read(mem_read),
+        .reg_write(reg_write),
+        .mem_write(mem_write),
+        .mem_read(mem_read),
 
-    .pc_load(pc_load),
-    .pc_enable(pc_enable),
+        .pc_load(pc_load),
+        .pc_enable(pc_enable),
 
-    .flags_load(flags_load),
+        .flags_load(flags_load),
 
-    .alu_sel(alu_sel),
-    .alu_src(alu_src)
-);
-    
+        .alu_sel(alu_sel),
+        .alu_src(alu_src)
+    );
+
     //========================================================
     // Register File
     //========================================================
@@ -157,13 +171,15 @@ module processor_core
 
         .read_addr1((opcode == `OP_STORE) ? rd : rs1),
         .read_addr2(rs2),
+        .dbg_addr(dbg_reg_addr),
 
         .write_addr(rd),
 
         .write_data(write_back_data),
 
         .read_data1(reg_data1),
-        .read_data2(reg_data2)
+        .read_data2(reg_data2),
+        .dbg_data(dbg_reg_data)
     );
 
     //========================================================
@@ -224,7 +240,8 @@ module processor_core
 
         .read_data(mem_data)
     );
-        //========================================================
+
+    //========================================================
     // Write Back Logic
     //========================================================
 
@@ -232,5 +249,14 @@ module processor_core
             mem_read ? mem_data :
             alu_src  ? immediate :
                        alu_result;
+
+    //========================================================
+    // Debug / Observability Outputs
+    //========================================================
+
+    assign dbg_pc          = pc;
+    assign dbg_instruction = instruction;
+    assign dbg_flags       = {carry, zero, negative, overflow};
+    assign dbg_halted      = (opcode == `OP_HALT);
 
 endmodule

@@ -10,13 +10,21 @@ output/*
 *.bin
 *.hex
 
+# FPGA tool outputs
+*.jou
+*.xpr
+.Xil/
+
 # Python-generated files
 __pycache__/
 *.py[cod]
 *$py.class
 
-# Editor/OS files
+# Editor/OS/local files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
+.env

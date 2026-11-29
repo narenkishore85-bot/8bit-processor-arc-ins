@@ -12,12 +12,14 @@ module register_file
 
     input  wire [2:0]               read_addr1,
     input  wire [2:0]               read_addr2,
+    input  wire [2:0]               dbg_addr,
     input  wire [2:0]               write_addr,
 
     input  wire [DATA_WIDTH-1:0]    write_data,
 
     output wire [DATA_WIDTH-1:0]    read_data1,
-    output wire [DATA_WIDTH-1:0]    read_data2
+    output wire [DATA_WIDTH-1:0]    read_data2,
+    output wire [DATA_WIDTH-1:0]    dbg_data
 );
 
     //========================================================
@@ -36,20 +38,21 @@ module register_file
     begin
         if (reset)
         begin
-            for(i = 0; i < REG_COUNT; i = i + 1)
+            for (i = 0; i < REG_COUNT; i = i + 1)
                 registers[i] <= {DATA_WIDTH{1'b0}};
         end
-        else if(write_enable)
+        else if (write_enable)
         begin
             registers[write_addr] <= write_data;
         end
     end
 
     //========================================================
-    // Read Ports
+    // Read Ports (Combinational)
     //========================================================
 
     assign read_data1 = registers[read_addr1];
     assign read_data2 = registers[read_addr2];
+    assign dbg_data   = registers[dbg_addr];
 
 endmodule

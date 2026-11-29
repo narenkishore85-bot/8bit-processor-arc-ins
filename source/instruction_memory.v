@@ -8,7 +8,7 @@ module instruction_memory
 (
     input  wire        clk,
     input  wire [7:0]  address,
-    output reg  [15:0] instruction
+    output wire [15:0] instruction
 );
 
     //========================================================
@@ -41,9 +41,6 @@ module instruction_memory
     // Instruction Fetch
     //========================================================
 
-    always @(*)
-    begin
-        instruction = memory[address];
-    end
+    assign instruction = memory[address];
 
 endmodule

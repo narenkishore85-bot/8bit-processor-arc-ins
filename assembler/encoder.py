@@ -1,12 +1,28 @@
 from opcode_table import OPCODES, REGISTERS
 
 
+class AssemblyError(Exception):
+    """Raised when an assembly source line cannot be encoded."""
+
+
 def opcode(inst):
-    return OPCODES[inst.upper()]
+    key = inst.upper()
+    if key not in OPCODES:
+        raise AssemblyError(f"Unknown instruction '{inst}'")
+    return OPCODES[key]
 
 
 def reg_number(reg):
-    return REGISTERS[reg.upper()]
+    key = reg.upper()
+    if key not in REGISTERS:
+        raise AssemblyError(f"Invalid register '{reg}' (expected R0-R7)")
+    return REGISTERS[key]
+
+
+def check_u8(value, kind="value"):
+    if not isinstance(value, int) or value < 0 or value > 255:
+        raise AssemblyError(f"{kind} out of 8-bit range (0-255): {value}")
+    return value
 
 
 # ==========================================
@@ -14,25 +30,11 @@ def reg_number(reg):
 # ==========================================
 
 def encode_add(rd, rs1, rs2):
-
-    op = opcode("ADD")
-
-    rd = reg_number(rd)
-    rs1 = reg_number(rs1)
-    rs2 = reg_number(rs2)
-
-    return (op << 11) | (rd << 8) | (rs1 << 5) | (rs2 << 2)
+    return (opcode("ADD") << 11) | (reg_number(rd) << 8) | (reg_number(rs1) << 5) | (reg_number(rs2) << 2)
 
 
 def encode_sub(rd, rs1, rs2):
-
-    op = opcode("SUB")
-
-    rd = reg_number(rd)
-    rs1 = reg_number(rs1)
-    rs2 = reg_number(rs2)
-
-    return (op << 11) | (rd << 8) | (rs1 << 5) | (rs2 << 2)
+    return (opcode("SUB") << 11) | (reg_number(rd) << 8) | (reg_number(rs1) << 5) | (reg_number(rs2) << 2)
 
 
 # ==========================================
@@ -40,46 +42,19 @@ def encode_sub(rd, rs1, rs2):
 # ==========================================
 
 def encode_and(rd, rs1, rs2):
-
-    op = opcode("AND")
-
-    rd = reg_number(rd)
-    rs1 = reg_number(rs1)
-    rs2 = reg_number(rs2)
-
-    return (op << 11) | (rd << 8) | (rs1 << 5) | (rs2 << 2)
+    return (opcode("AND") << 11) | (reg_number(rd) << 8) | (reg_number(rs1) << 5) | (reg_number(rs2) << 2)
 
 
 def encode_or(rd, rs1, rs2):
-
-    op = opcode("OR")
-
-    rd = reg_number(rd)
-    rs1 = reg_number(rs1)
-    rs2 = reg_number(rs2)
-
-    return (op << 11) | (rd << 8) | (rs1 << 5) | (rs2 << 2)
+    return (opcode("OR") << 11) | (reg_number(rd) << 8) | (reg_number(rs1) << 5) | (reg_number(rs2) << 2)
 
 
 def encode_xor(rd, rs1, rs2):
-
-    op = opcode("XOR")
-
-    rd = reg_number(rd)
-    rs1 = reg_number(rs1)
-    rs2 = reg_number(rs2)
-
-    return (op << 11) | (rd << 8) | (rs1 << 5) | (rs2 << 2)
+    return (opcode("XOR") << 11) | (reg_number(rd) << 8) | (reg_number(rs1) << 5) | (reg_number(rs2) << 2)
 
 
 def encode_not(rd, rs):
-
-    op = opcode("NOT")
-
-    rd = reg_number(rd)
-    rs = reg_number(rs)
-
-    return (op << 11) | (rd << 8) | (rs << 5)
+    return (opcode("NOT") << 11) | (reg_number(rd) << 8) | (reg_number(rs) << 5)
 
 
 # ==========================================
@@ -87,137 +62,72 @@ def encode_not(rd, rs):
 # ==========================================
 
 def encode_shl(rd, rs):
-
-    op = opcode("SHL")
-
-    rd = reg_number(rd)
-    rs = reg_number(rs)
-
-    return (op << 11) | (rd << 8) | (rs << 5)
+    return (opcode("SHL") << 11) | (reg_number(rd) << 8) | (reg_number(rs) << 5)
 
 
 def encode_shr(rd, rs):
-
-    op = opcode("SHR")
-
-    rd = reg_number(rd)
-    rs = reg_number(rs)
-
-    return (op << 11) | (rd << 8) | (rs << 5)
+    return (opcode("SHR") << 11) | (reg_number(rd) << 8) | (reg_number(rs) << 5)
 
 
 # ==========================================
-# Memory
+# Memory & Immediate
 # ==========================================
 
 def encode_load(rd, addr):
-
-    op = opcode("LOAD")
-
-    rd = reg_number(rd)
-
-    return (op << 11) | (rd << 8) | addr
+    return (opcode("LOAD") << 11) | (reg_number(rd) << 8) | check_u8(addr, "Memory address")
 
 
 def encode_store(rs, addr):
-
-    op = opcode("STORE")
-
-    rs = reg_number(rs)
-
-    return (op << 11) | (rs << 8) | addr
+    return (opcode("STORE") << 11) | (reg_number(rs) << 8) | check_u8(addr, "Memory address")
 
 
 def encode_loadi(rd, imm):
-
-    op = opcode("LOADI")
-
-    rd = reg_number(rd)
-
-    return (op << 11) | (rd << 8) | imm
+    return (opcode("LOADI") << 11) | (reg_number(rd) << 8) | check_u8(imm, "Immediate")
 
 
 # ==========================================
-# Compare
+# Compare & Move
 # ==========================================
 
 def encode_cmp(rs1, rs2):
+    return (opcode("CMP") << 11) | (reg_number(rs1) << 5) | (reg_number(rs2) << 2)
 
-    op = opcode("CMP")
 
-    rs1 = reg_number(rs1)
-    rs2 = reg_number(rs2)
-
-    return (op << 11) | (rs1 << 5) | (rs2 << 2)
+def encode_mov(rd, rs):
+    return (opcode("MOV") << 11) | (reg_number(rd) << 8) | (reg_number(rs) << 5)
 
 
 # ==========================================
-# Branch
+# Jump & Branch
 # ==========================================
 
 def encode_jmp(addr):
-    return (opcode("JMP") << 11) | addr
+    return (opcode("JMP") << 11) | check_u8(addr, "Jump target")
 
-
-def encode_jz(addr):
-    return (opcode("JZ") << 11) | addr
-
-
-def encode_jnz(addr):
-    return (opcode("JNZ") << 11) | addr
-
-
-def encode_jc(addr):
-    return (opcode("JC") << 11) | addr
-
-
-def encode_jnc(addr):
-    return (opcode("JNC") << 11) | addr
 
 def encode_beq(addr):
-
-    op = opcode("BEQ")
-
-    return (op << 11) | addr
+    return (opcode("BEQ") << 11) | check_u8(addr, "Branch target")
 
 
 def encode_bne(addr):
-
-    op = opcode("BNE")
-
-    return (op << 11) | addr
+    return (opcode("BNE") << 11) | check_u8(addr, "Branch target")
 
 
 def encode_bc(addr):
-
-    op = opcode("BC")
-
-    return (op << 11) | addr
+    return (opcode("BC") << 11) | check_u8(addr, "Branch target")
 
 
 def encode_bn(addr):
+    return (opcode("BN") << 11) | check_u8(addr, "Branch target")
 
-    op = opcode("BN")
-
-    return (op << 11) | addr
-
-def encode_mov(rd, rs):
-
-    op = opcode("MOV")
-
-    rd = reg_number(rd)
-    rs = reg_number(rs)
-
-    return (op << 11) | (rd << 8) | (rs << 5)
 
 # ==========================================
 # Misc
 # ==========================================
 
-def encode_halt():
-    return opcode("HALT") << 11
-
-
 def encode_nop():
     return opcode("NOP") << 11
 
+
+def encode_halt():
+    return opcode("HALT") << 11

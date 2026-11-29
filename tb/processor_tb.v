@@ -1,175 +1,96 @@
 `timescale 1ns / 1ps
 
-`include "../include/opcodes.vh"
+`include "opcodes.vh"
 
 module processor_tb;
 
-reg clk;
-reg reset;
+    reg        clk;
+    reg        reset;
+    reg  [2:0] dbg_reg_sel;
 
-//==================================================
-// DUT
-//==================================================
+    wire [7:0]  dbg_pc;
+    wire [15:0] dbg_instruction;
+    wire [7:0]  dbg_reg_val;
+    wire [3:0]  dbg_flags;
+    wire        dbg_halted;
 
-processor_top DUT
-(
-    .clk(clk),
-    .reset(reset)
-);
+    integer cycle;
+    integer errors = 0;
 
-//==================================================
-// Clock
-//==================================================
+    processor_top
+    #(
+        .MEM_FILE("mem/program.mem")
+    )
+    DUT
+    (
+        .clk(clk),
+        .reset(reset),
+        .dbg_reg_sel(dbg_reg_sel),
+        .dbg_pc(dbg_pc),
+        .dbg_instruction(dbg_instruction),
+        .dbg_reg_val(dbg_reg_val),
+        .dbg_flags(dbg_flags),
+        .dbg_halted(dbg_halted)
+    );
 
-initial
-    clk = 0;
+    initial clk = 1'b0;
+    always #5 clk = ~clk;
 
-always
-    #5 clk = ~clk;
-
-//==================================================
-// Reset
-//==================================================
-
-initial
-begin
-    reset = 1;
-    #20;
-    reset = 0;
-end
-
-//==================================================
-// Header
-//==================================================
-
-initial
-begin
-    $display("");
-    $display("==============================================");
-    $display("        MNX-8 RISC Processor Simulation");
-    $display("==============================================");
-    $display("");
-    $display("Cycle PC  INST   OP    R1  R2  R3  ALU  WB  C Z N V");
-    $display("--------------------------------------------------------------");
-end
-
-//==================================================
-// Cycle Counter
-//==================================================
-
-integer cycle;
-
-always @(posedge clk)
-begin
-
-    if(reset)
-        cycle <= 0;
-    else
-        cycle <= cycle + 1;
-
-end
-
-//==================================================
-// CPU Monitor
-//==================================================
-
-always @(posedge clk)
-begin
-
-    if(!reset)
+    initial
     begin
+        dbg_reg_sel = 3'd1;
+        reset       = 1'b1;
+        cycle       = 0;
+        #20;
+        reset       = 1'b0;
 
-        $display("%2d    %2d  %h  %02h   %3d %3d %3d %3d %3d  %b %b %b %b",
-
-            cycle,
-
-            DUT.CPU.pc,
-            DUT.CPU.instruction,
-
-            DUT.CPU.opcode,
-
-            DUT.CPU.REGFILE.registers[1],
-            DUT.CPU.REGFILE.registers[2],
-            DUT.CPU.REGFILE.registers[3],
-
-            DUT.CPU.alu_result,
-            DUT.CPU.write_back_data,
-
-            DUT.CPU.carry,
-            DUT.CPU.zero,
-            DUT.CPU.negative,
-            DUT.CPU.overflow
-        );
-
-    end
-
-end
-
-//==================================================
-// Stop at HALT
-//==================================================
-
-always @(posedge clk)
-begin
-
-    if(!reset)
-    begin
-
-        if(DUT.CPU.opcode == `OP_HALT)
+        // Run up to 50 cycles waiting for HALT
+        while (!dbg_halted && cycle < 50)
         begin
-
-            $display("");
-            $display("");
-            $display("==============================================");
-            $display("Program Finished");
-            $display("==============================================");
-
-            $display("");
-
-            $display("Final Register Values");
-
-            $display("----------------------");
-
-            $display("R0 = %0d", DUT.CPU.REGFILE.registers[0]);
-            $display("R1 = %0d", DUT.CPU.REGFILE.registers[1]);
-            $display("R2 = %0d", DUT.CPU.REGFILE.registers[2]);
-            $display("R3 = %0d", DUT.CPU.REGFILE.registers[3]);
-            $display("R4 = %0d", DUT.CPU.REGFILE.registers[4]);
-            $display("R5 = %0d", DUT.CPU.REGFILE.registers[5]);
-            $display("R6 = %0d", DUT.CPU.REGFILE.registers[6]);
-            $display("R7 = %0d", DUT.CPU.REGFILE.registers[7]);
-
-            $display("");
-
-            $display("Flags");
-
-            $display("----------------------");
-
-            $display("Carry    = %b", DUT.CPU.carry);
-            $display("Zero     = %b", DUT.CPU.zero);
-            $display("Negative = %b", DUT.CPU.negative);
-            $display("Overflow = %b", DUT.CPU.overflow);
-
-            $display("");
-
-            $finish;
-
+            @(posedge clk);
+            #1;
+            cycle = cycle + 1;
         end
 
+        if (!dbg_halted)
+        begin
+            $display("FAIL [processor_tb]: Timeout waiting for HALT");
+            errors = errors + 1;
+        end
+        else
+        begin
+            // Verify sample.asm: LOADI R1, 42; MOV R2, R1; HALT
+            if (DUT.CPU.REGFILE.registers[1] !== 8'd42)
+            begin
+                $display("FAIL [processor_tb]: R1=%0d, expected 42", DUT.CPU.REGFILE.registers[1]);
+                errors = errors + 1;
+            end
+            if (DUT.CPU.REGFILE.registers[2] !== 8'd42)
+            begin
+                $display("FAIL [processor_tb]: R2=%0d, expected 42", DUT.CPU.REGFILE.registers[2]);
+                errors = errors + 1;
+            end
+            if (dbg_pc !== 8'd2)
+            begin
+                $display("FAIL [processor_tb]: PC=%0d at HALT, expected 2", dbg_pc);
+                errors = errors + 1;
+            end
+            // Verify PC stays halted on next clock
+            @(posedge clk);
+            #1;
+            if (dbg_pc !== 8'd2)
+            begin
+                $display("FAIL [processor_tb]: PC moved after HALT (%0d)", dbg_pc);
+                errors = errors + 1;
+            end
+        end
+
+        $display("processor_tb (sample.asm): errors=%0d", errors);
+        if (errors == 0)
+            $display("RESULT: PASS");
+        else
+            $display("RESULT: FAIL");
+        $finish;
     end
-
-end
-
-//==================================================
-// Waveform
-//==================================================
-
-initial
-begin
-
-    $dumpfile("output/mnx8.vcd");
-    $dumpvars(0, processor_tb);
-
-end
 
 endmodule

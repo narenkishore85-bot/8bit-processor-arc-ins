@@ -1,140 +1,187 @@
-# MNX-8 — 8-Bit Processor Architecture & Instruction Set
+<div align="center">
+  <img src="docs/assets/mnx8-logo.svg" alt="MNX-8 8-Bit RISC Processor" width="420"/>
+  <p>
+    <a href="https://github.com/narenkishore85-bot/8bit-processor-arc-ins/actions/workflows/verify.yml">
+      <img src="https://github.com/narenkishore85-bot/8bit-processor-arc-ins/actions/workflows/verify.yml/badge.svg" alt="MNX-8 Verification"/>
+    </a>
+  </p>
+  <p><strong>A verified single-cycle 8-bit Harvard-architecture RISC processor in Verilog RTL, paired with a two-pass Python assembler and self-checking simulation suite.</strong></p>
+</div>
 
-> An educational 8-bit processor design written in Verilog, with a custom instruction encoding, modular RTL, simulation testbenches, and a Python assembler.
+---
 
-## Project Overview
+## Overview
 
-MNX-8 is an ongoing processor-design project exploring the fundamentals of a small CPU: instruction decoding, register operations, arithmetic and logic, memory access, control flow, status flags, and assembling programs into machine code.
+**MNX-8** is an educational 8-bit processor designed from the ground up in Verilog HDL. It implements a clean, deterministic single-cycle datapath capable of fetching, decoding, and executing 16-bit instructions in a single clock cycle, backed by separate instruction and data memories, eight general-purpose registers (`R0`–`R7`), hardware status flags (`C`, `Z`, `N`, `V`), and a two-pass assembler.
 
-The repository contains RTL modules, a Python-based assembler, sample assembly, and simulation testbenches. The design is under active development; see **Implementation Status** for current scope and incomplete components.
+---
 
-## Architecture Snapshot
+## Architecture Specifications
 
-| Property | Current design |
+| Parameter | Specification |
 |---|---|
-| Data width | 8 bits |
-| Instruction width | 16 bits |
-| Program counter | 8 bits |
-| General-purpose registers | 8 × 8-bit (R0–R7) |
-| Opcode field | 5 bits |
-| ALU | Arithmetic, logic, shifts, compare and pass operations |
-| Instruction memory | Parameterized, default 256 words |
-| Data memory | Parameterized, default 256 bytes |
-| HDL | Verilog |
-| Assembler | Python |
+| **Architecture Class** | Single-cycle 8-bit Harvard RISC |
+| **Data Width** | 8 bits |
+| **Instruction Width** | 16 bits (fixed-length) |
+| **Program Counter** | 8 bits (`0x00`–`0xFF`, 256 instructions) |
+| **General-Purpose Registers** | 8 × 8-bit (`R0`–`R7`) |
+| **Instruction Set** | 20 instructions (`NOP`, `ADD`–`HALT`) |
+| **Status Flags** | Carry (`C`), Zero (`Z`), Negative (`N`), Overflow (`V`) |
+| **Instruction Memory** | 256 × 16-bit (`$readmemh` initialized) |
+| **Data Memory** | 256 × 8-bit (synchronous write, asynchronous read) |
+| **HDL & Toolchain** | Verilog-2001, Icarus Verilog (`iverilog`/`vvp`), Python 3 |
 
-> These are values observed in the current RTL. The ISA and implementation details are still being documented and reconciled.
+---
 
-## Current RTL Modules
+## Processor Architecture & Execution Flow
 
-| Module | Responsibility |
-|---|---|
-| `processor_top` | Top-level wrapper |
-| `processor_core` | Integrates fetch, decode, control, register file, ALU, flags and memory |
-| `pc` | Program-counter reset, increment, and load |
-| `instruction_memory` | Instruction storage and program loading via `$readmemh` |
-| `decoder` | Extracts opcode, register fields, immediate, and jump address |
-| `control_unit` | Generates datapath and control signals |
-| `alu` | Arithmetic, logic, shift, compare and operand pass-through |
-| `register_file` | Eight general-purpose registers with two combinational read ports |
-| `data_memory` | Byte-addressed data storage |
-| `flags` | Carry, zero, negative, and overflow status registers |
+### Datapath Block Diagram
 
-## Repository Layout
+```mermaid
+flowchart LR
+    PC["PC (8-bit)"] -->|address| IMEM["Instruction Memory (256x16)"]
+    IMEM -->|instruction 15:0| DEC["Decoder"]
+    DEC -->|opcode 15:11| CTRL["Control Unit"]
+    DEC -->|jump_addr 7:0| PC
+    DEC -->|rd / rs1 / rs2| RF["Register File (8x8)"]
+    DEC -->|immediate 7:0| MUX_B["ALU Src Mux"]
+    DEC -->|immediate 7:0| DMEM["Data Memory (256x8)"]
+
+    RF -->|reg_data1| ALU["8-bit ALU"]
+    RF -->|reg_data1| DMEM
+    RF -->|reg_data2| MUX_B
+    MUX_B -->|B| ALU
+
+    ALU -->|alu_result| WB["Write-Back Mux"]
+    ALU -->|C Z N V| FLAGS["Flags Register"]
+    FLAGS -->|C Z N| CTRL
+    CTRL -->|pc_load / pc_enable| PC
+    CTRL -->|control signals| WB
+
+    DMEM -->|mem_data| WB
+    WB -->|write_back_data| RF
+```
+
+### Single-Cycle Execution Flow
+
+```mermaid
+flowchart LR
+    F["1. Fetch<br/>IMEM[PC] -> instruction"] --> D["2. Decode & Read<br/>Extract fields, read RF[rs1/rs2]"]
+    D --> E["3. Execute / Mem<br/>ALU op, DMEM access, or Branch eval"]
+    E --> W["4. Commit (posedge clk)<br/>Update RF, DMEM, Flags, and PC"]
+```
+
+- **Fetch & Decode:** `PC` indexes `instruction_memory` combinationally; `decoder` splits `instruction[15:0]` into `opcode`, `rd`, `rs1`, `rs2`, `immediate`, and `jump_addr`.
+- **Execute & Memory:** `control_unit` drives the ALU, memory, flag-load, and PC-control signals. `STORE` reads its source register from `rd` (`instruction[10:8]`); `MOV` reads `rs1` (`instruction[7:5]`) through `ALU_PASSA`.
+- **Commit:** Register writes, data memory writes, flag updates, and `PC` updates (`PC + 1`, `jump_addr[7:0]`, or freeze on `HALT`) occur synchronously on `posedge clk`.
+
+---
+
+## Instruction Set Overview
+
+All 20 instructions use one of three 16-bit formats (**R-Type**, **I-Type**, **J-Type**). See [docs/ISA.md](docs/ISA.md) for bit-level encodings, flag rules, and corner cases.
+
+| Category | Mnemonics | Format | Description |
+|---|---|---|---|
+| **Arithmetic** | `ADD`, `SUB` | R-Type | 8-bit register addition/subtraction; updates `C, Z, N, V` |
+| **Logic** | `AND`, `OR`, `XOR`, `NOT` | R-Type | Bitwise logic operations; updates `Z, N` |
+| **Shift** | `SHL`, `SHR` | R-Type | 1-bit logical shift left/right; shifts bit out into `C`, updates `Z, N` |
+| **Data Transfer** | `LOAD`, `STORE`, `LOADI` | I-Type | Direct 8-bit data memory load/store and immediate load |
+| **Register Move** | `MOV` | R-Type | Copy `RS1` to `RD` without altering flags |
+| **Compare** | `CMP` | R-Type | Computes `RS1 - RS2` and updates `C, Z, N, V` without writing `RD` |
+| **Control Flow** | `JMP`, `BEQ`, `BNE`, `BC`, `BN` | J-Type | Unconditional jump and conditional branches (`Z=1`, `Z=0`, `C=1`, `N=1`) |
+| **System** | `NOP`, `HALT` | — | No-operation (`PC + 1`) and processor halt (freezes `PC`) |
+
+---
+
+## Repository Structure
 
 ```text
 .
-├── assembler/       # Python assembler and sample assembly program
-├── include/         # Opcode and ALU operation definitions
-├── mem/             # Program memory initialization
-├── source/          # Processor RTL
-├── tb/              # Verilog testbenches
-└── output/          # Existing generated simulation outputs (cleanup planned)
+├── .github/workflows/   # Automated CI verification workflow
+├── assembler/           # Two-pass Python assembler, unit tests, and sample programs
+├── docs/                # ISA specification, architecture notes, FPGA guide, and SVG logo
+├── include/             # Shared Verilog headers (opcodes.vh, alu_ops.vh)
+├── mem/                 # Assembled .mem hex files for instruction_memory
+├── output/              # Simulation artifacts (ignored by Git except .gitkeep)
+├── source/              # Synthesizable Verilog RTL (processor_top, processor_core, submodules)
+├── tb/                  # Self-checking Verilog unit and integration testbenches
+└── run_tests.py         # Root-level verification runner
 ```
 
-## Instruction Set
+---
 
-The RTL opcode definitions currently include:
+## Assembler Usage
 
-| Instruction | Description |
-|---|---|
-| NOP | No operation |
-| ADD / SUB | Register arithmetic |
-| AND / OR / XOR / NOT | Bitwise logic |
-| SHL / SHR | One-bit shifts |
-| LOAD / STORE | Data-memory access |
-| LOADI | Load immediate |
-| CMP | Compare and update status flags |
-| JMP | Unconditional jump |
-| BEQ / BNE | Branch based on zero flag |
-| BC / BN | Branch based on carry / negative flag |
-| MOV | Register move |
-| HALT | Stop advancing the PC |
+The two-pass assembler (`assembler/assembler.py`) is independent of the current working directory, supports labels on `JMP`, `BEQ`, `BNE`, `BC`, and `BN`, validates registers (`R0`–`R7`) and 8-bit ranges (`0`–`255`), and reports line-numbered diagnostics.
 
-Instruction encodings and semantics are being formalized. The assembler and RTL currently contain some mismatches; the ISA table should not yet be treated as a fully validated specification.
+```bash
+# Assemble default sample program (assembler/sample.asm -> mem/program.mem)
+python assembler/assembler.py
 
-## Assembler
+# Assemble a custom program to a specified hex file
+python assembler/assembler.py path/to/program.asm path/to/output.mem
+```
 
-The Python assembler is located in `assembler/`. It includes tokenization, parsing, instruction encoding, and label collection.
+Example assembly program with labels and conditional branching:
 
-The current example program (`assembler/sample.asm`) loads an immediate value, moves it between registers, and halts.
+```asm
+    LOADI R1, 3         ; loop counter
+    LOADI R2, 0         ; accumulator
+    LOADI R3, 1         ; decrement constant
+loop:
+    ADD   R2, R2, R1    ; R2 += R1
+    SUB   R1, R1, R3    ; R1 -= 1 (updates Z flag)
+    BNE   loop          ; repeat while R1 != 0
+    STORE R2, 10        ; Mem[10] = 6
+    HALT
+```
 
-The assembler workflow and invocation are being improved to be independent of the caller's working directory, provide useful diagnostics, and validate operands and branch targets.
+---
 
-## Verification
+## Simulation & Verification
 
-Testbench files currently present:
+### Prerequisites
+- **Icarus Verilog** (`iverilog` and `vvp`, tested with 0.9.7)
+- **Python 3** (tested with 3.12.9)
 
-- `tb/alu_tb.v`
-- `tb/control_unit_tb.v`
-- `tb/decoder_tb.v`
-- `tb/register_file_tb.v`
-- `tb/processor_tb.v`
+### Run the Full Suite
 
-Waveform files are available in the existing generated-output directory. Verification is being upgraded from demonstration-style stimulus to self-checking tests, including boundary cases and processor-level program checks.
+```bash
+python run_tests.py
+```
 
-**Simulation results are not claimed in this README until the test suites are run and their results recorded.**
+`run_tests.py` executes assembler unit tests, re-assembles `sample.asm` and `test_isa.asm`, compiles all RTL and testbenches with `iverilog -Wall -I include` from clean artifacts, and runs every self-checking testbench.
 
-## Implementation Status
+### Verified Test Results
 
-- [x] Modular processor RTL structure
-- [x] ALU operations and status outputs
-- [x] Register file
-- [x] Instruction decoder and control unit
-- [x] Program counter
-- [x] Instruction and data memory
-- [x] Python assembler components
-- [x] Basic module testbenches
-- [ ] Formal ISA specification and encoding consistency
-- [ ] Self-checking testbenches with pass/fail summaries
-- [ ] Reliable, documented assembler command-line workflow
-- [ ] Clean build/simulation scripts
-- [ ] Synthesis results and resource/timing analysis
-- [ ] Pipeline implementation (planned; placeholder files are not functional modules)
+| Test Suite | Coverage | Status |
+|---|---|---|
+| `assembler/test_assembler.py` | All 20 instructions, label resolution, error handling, CLI CWD independence | **PASS** |
+| `tb/alu_tb.v` | All ALU ops, carry/overflow boundaries, zero/negative flags (28 checks) | **PASS** |
+| `tb/register_file_tb.v` | Reset, `R0`–`R7` writes, 3-port reads, `write_enable` gating (17 checks) | **PASS** |
+| `tb/decoder_tb.v` | R-type, I-type, J-type, and `HALT` field decoding (4 checks) | **PASS** |
+| `tb/control_unit_tb.v` | All 20 opcodes, taken/not-taken branches, reserved opcodes (26 checks) | **PASS** |
+| `tb/processor_tb.v` | `sample.asm` end-to-end execution, registers, `PC` freeze at `HALT` | **PASS** |
+| `tb/processor_full_tb.v` | 42-cycle integrated program covering all 20 instructions, loops, memory, flags | **PASS** |
 
-## Development Tools
+---
 
-The project is intended to be used with a Verilog simulator and waveform viewer. Tool versions, reproducible commands, and synthesis flow will be documented after the simulation setup is standardized.
+## Documentation
 
-## Roadmap
+- [ISA Specification](docs/ISA.md) — Opcode table, instruction formats, flag timing, and design decisions.
+- [Architecture Documentation](docs/architecture.md) — Module hierarchy, datapath details, and block diagram.
+- [FPGA Integration Guide](docs/fpga.md) — `processor_top` debug interface and board-specific requirements.
 
-1. Formalize and reconcile the instruction-set specification and RTL/assembler encodings.
-2. Improve testbenches to check expected values and edge cases automatically.
-3. Make the assembler portable, validate input, and provide CLI options.
-4. Add clean simulation scripts and keep generated artifacts out of source control.
-5. Run synthesis and document logic/resource/timing results.
-6. Evaluate future microarchitecture improvements, including pipelining, only after the current core is stable.
+---
 
-## Scope & Limitations
+## Current Limitations & Roadmap
 
-This is an educational processor project, not a commercial CPU or production silicon design. Features represented by empty placeholder files or roadmap items are not implemented. Timing closure, physical design, FPGA deployment, and silicon validation have not been established.
+- **Current Scope:** Single-cycle 8-bit CPU verified in RTL simulation; no pipelining, hazard/forwarding units, UART, or peripheral controllers are implemented.
+- **FPGA Status:** `processor_top` exposes board-agnostic clock, reset, and debug observability ports (`dbg_pc`, `dbg_instruction`, `dbg_reg_val`, `dbg_flags`, `dbg_halted`). Target board selection, pin constraints (`.xdc`/`.qsf`/`.lpf`), vendor synthesis, and physical hardware validation remain future steps once target hardware is chosen.
+
+---
 
 ## Author
 
 **Naren Kishore G D**
-
-This project is developed as part of an ongoing learning journey in digital design, computer architecture, Verilog RTL, and VLSI engineering.
-
----
-
-If you find a bug or have a suggestion, feel free to open an issue.

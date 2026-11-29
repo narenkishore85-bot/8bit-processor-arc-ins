@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-`include "../include/opcodes.vh"
-`include "../include/alu_ops.vh"
+`include "opcodes.vh"
+`include "alu_ops.vh"
 
 module control_unit
 (
