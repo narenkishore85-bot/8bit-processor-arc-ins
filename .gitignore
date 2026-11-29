@@ -1,0 +1,22 @@
+# Simulation/build outputs
+output/*
+!output/.gitkeep
+*.vcd
+*.fst
+*.lxt
+*.log
+*.out
+*.vvp
+*.bin
+*.hex
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Editor/OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
