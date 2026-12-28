@@ -42,3 +42,20 @@ sta -exit asic/sta_ff_tree.tcl
 
 - **Provisional Clock Target:** `50.0 ns` (`20 MHz`) is an engineering assumption (with `0.25 ns` setup uncertainty, `0.10 ns` hold uncertainty, `20%` I/O delay) — **not** a verified operating frequency or timing closure claim.
 - **Pre-Layout vs. Post-Layout:** Pre-layout STA (`sta_ff_tree.tcl`) uses ideal clocks and zero interconnect RC (`WireLoad = "none"`). Post-layout signoff STA requires floorplanning, placement, CTS (`set_propagated_clock`), routing, SPEF parasitic extraction (`read_spef`), and multi-corner (`ss`, `tt`, `ff`) verification.
+
+---
+
+## 4. Phase 6.15 — Internal Critical Path Mapping & Constraint Audit
+
+### Critical Path Mapping (`_8086_` → `_8068_`)
+Tracing the worst internal register-to-register setup path reported by OpenSTA (`+45.216 ns` slack on `50.0 ns` clock, `4.784 ns` path / `~209.03 MHz` pre-layout estimate) back to `mnx8_sky130_ff_tree.v` and the RTL:
+- **Launch Flip-Flop (`_8086_`, `sky130_fd_sc_hd__dfxtp_1`):** `.Q(dbg_instruction[14])` → **`instruction_register` (`CPU.IR.instruction[14]`)**, i.e., `opcode[3]` (`instruction[15:11]`).
+- **Capture Flip-Flop (`_8068_`, `sky130_fd_sc_hd__dfxtp_1`):** `.Q(\CPU.CONTROL.zero)` → **`flags` (`CPU.FLAGS.zero`)**.
+- **Responsible Operation (`STATE_EXECUTE`):** `IR.instruction[14]` (`opcode[3]`) drives `control_unit` (`alu_sel`, `alu_src`, `flags_load`) → `alu` 8-bit arithmetic/compare/logic/shift result → 8-bit zero-detect (`Result == 8'h00`) → `flags.zero` D-input.
+- **Note:** This `4.784 ns` pre-layout path (`t_clk2q` + combinational decode/ALU/zero-detect + `t_setup` + `0.25 ns` uncertainty) is consistent with ABC's `3.56 ns` pure combinational estimate (`WireLoad = "none"`).
+
+### Clock, I/O Constraint & Empty Report Audit
+- **Why `ff_tree_check_setup.rpt` and `ff_tree_unconstrained.rpt` were empty:** In OpenSTA, `check_setup -verbose` and `report_checks -unconstrained` emit zero lines when **0** setup/constraint warnings and **0** unconstrained paths exist.
+- **Coverage Verified:** All `9` top-level ports (`clk`, `reset`, `dbg_reg_sel[2:0]`, `dbg_pc[7:0]`, `dbg_instruction[15:0]`, `dbg_reg_val[7:0]`, `dbg_flags[3:0]`, `dbg_halted`, `dbg_state[2:0]`) are 100% constrained in `mnx8_sky130.sdc`.
+- **Script Update:** [asic/sta_ff_tree.tcl](../asic/sta_ff_tree.tcl) now writes explicit headers and `report_check_types -max_slew -max_capacitance -max_fanout -violators` into `ff_tree_check_setup.rpt` and `ff_tree_unconstrained.rpt` so zero-violation runs are self-documenting.
+- **Disclaimer:** All timing figures remain **pre-layout** (`sky130_fd_sc_hd__tt_025C_1v80.lib`, ideal clock, zero routing parasitics); no post-layout timing closure is claimed.
