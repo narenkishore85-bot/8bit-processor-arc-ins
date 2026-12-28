@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Download official SKY130 HD functional Verilog cell & UDP models for mapped cells."""
 
+import argparse
 import concurrent.futures
 import json
 import os
@@ -9,7 +10,7 @@ import sys
 import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATS_PATH = os.path.join(REPO_ROOT, "asic", "output", "sky130_stats.json")
+DEFAULT_STATS_PATH = os.path.join(REPO_ROOT, "asic", "output", "sky130_stats.json")
 VERILOG_DIR = os.path.join(REPO_ROOT, "asic", "pdk", "verilog")
 BASE_URL = "https://raw.githubusercontent.com/google/skywater-pdk-libs-sky130_fd_sc_hd/main"
 
@@ -24,13 +25,19 @@ def download_if_missing(url, dst):
     return dst, "downloaded"
 
 
-def main():
-    if not os.path.isfile(STATS_PATH):
-        print(f"[ERROR] Missing {STATS_PATH}. Run asic/run_sky130_synth.py first.", file=sys.stderr)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Fetch official SKY130 HD functional Verilog models.")
+    parser.add_argument("--stats", default=DEFAULT_STATS_PATH, help="Path to Yosys stat -json file")
+    args = parser.parse_args(argv)
+    stats_path = args.stats if os.path.isabs(args.stats) else os.path.join(REPO_ROOT, args.stats)
+
+    if not os.path.isfile(stats_path):
+        print(f"[ERROR] Missing {stats_path}. Run asic/run_sky130_synth.py or pass --stats <json>.", file=sys.stderr)
         return 1
 
-    stats = json.load(open(STATS_PATH, "r", encoding="utf-8"))
-    cell_set = set(stats["modules"]["\\processor_top"]["num_cells_by_type"].keys())
+    stats = json.load(open(stats_path, "r", encoding="utf-8"))
+    top = stats["modules"].get("\\processor_top") or stats["modules"].get("processor_top")
+    cell_set = set(top["num_cells_by_type"].keys())
     for extra_json in (
         os.path.join(REPO_ROOT, "asic", "output", "exp_buffered", "stats.json"),
         os.path.join(REPO_ROOT, "asic", "output", "exp_ff_buffered", "stats.json"),
