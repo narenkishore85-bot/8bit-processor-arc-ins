@@ -30,7 +30,7 @@ jobs:
       - name: Install Yosys, Icarus Verilog, and OpenSTA build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y yosys iverilog cmake ninja-build g++ tcl-dev swig bison flex libeigen3-dev zlib1g-dev
+          sudo apt-get install -y yosys iverilog cmake ninja-build g++ tcl-dev swig bison flex libfl-dev libeigen3-dev zlib1g-dev
 
       - name: Download and verify pinned SKY130 HD Liberty library
         run: |
@@ -49,11 +49,15 @@ jobs:
       - name: Build pinned OpenSTA
         if: steps.cache-opensta.outputs.cache-hit != 'true'
         run: |
+          curl -fsSL "https://github.com/oscc-ip/artifact/releases/download/cudd-3.0.0/build.tar.gz" -o /tmp/cudd-3.0.0.tar.gz
+          mkdir -p /tmp/cudd
+          tar -zxf /tmp/cudd-3.0.0.tar.gz -C /tmp/cudd
           git clone https://github.com/The-OpenROAD-Project/OpenSTA.git /tmp/opensta-src
           git -C /tmp/opensta-src checkout "${OPENSTA_COMMIT}"
           cmake -S /tmp/opensta-src -B /tmp/opensta-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTS=OFF \
+            -DCUDD_DIR=/tmp/cudd \
             -DCMAKE_INSTALL_PREFIX=/tmp/opensta-install
           cmake --build /tmp/opensta-build -j"$(nproc)"
           cmake --install /tmp/opensta-build

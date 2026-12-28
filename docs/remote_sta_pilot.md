@@ -10,7 +10,8 @@
 
 | Component | Source | Pinned Version / Checksum |
 |---|---|---|
-| **OpenSTA** | `https://github.com/The-OpenROAD-Project/OpenSTA.git` | Commit `ff625de5abdf33e1e771495e7a44aadcb1c8ba68` (cached via `actions/cache@v4`) |
+| **OpenSTA** | `https://github.com/The-OpenROAD-Project/OpenSTA.git` | Commit `ff625de5abdf33e1e771495e7a44aadcb1c8ba68` (cached via `actions/cache@v4`, `-DBUILD_TESTS=OFF`, `-DCUDD_DIR=/tmp/cudd`) |
+| **CUDD BDD** | `https://github.com/oscc-ip/artifact/releases/download/cudd-3.0.0/build.tar.gz` | Pinned `cudd-3.0.0` (upstream OpenSTA CI artifact) |
 | **SKY130 HD Liberty** | `The-OpenROAD-Project/OpenROAD-flow-scripts` (`sky130_fd_sc_hd__tt_025C_1v80.lib`) | Commit `b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a`, SHA-256 `ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9` |
 | **Synthesis & Sim** | Ubuntu `apt` packages | `yosys`, `iverilog` |
 | **SDC & STA Script** | Tracked in repo | [asic/constraints/mnx8_sky130.sdc](../asic/constraints/mnx8_sky130.sdc) & [asic/sta_ff_tree.tcl](../asic/sta_ff_tree.tcl) |
