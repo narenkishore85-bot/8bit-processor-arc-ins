@@ -19,7 +19,7 @@
 
 ## 2. Pipeline Steps & Gates
 
-1. **Checkout & Build:** Checks out the repo, verifies the SKY130 Liberty SHA-256 checksum, and builds/caches pinned OpenSTA.
+1. **Checkout & Build:** Checks out the repo, verifies the SKY130 Liberty SHA-256 checksum, and builds/caches pinned OpenSTA with `-DBUILD_TESTS=OFF` (since `GTest` in OpenSTA's `CMakeLists.txt` is only required for unit tests, not the `sta` executable).
 2. **Netlist Regeneration:** Runs `yosys -s asic/exp_ff_buffered_sky130.ys` and `python3 asic/insert_ff_buffer_tree.py` to reproduce `mnx8_sky130_ff_tree.v` (`mem/test_isa.mem`).
 3. **Pre-STA Verification Gates:**
    - Fails if `audit_ff_load.py` reports any `max_capacitance` violation (`Total max_capacitance violations : 0` required).

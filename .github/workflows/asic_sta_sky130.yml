@@ -53,6 +53,7 @@ jobs:
           git -C /tmp/opensta-src checkout "${OPENSTA_COMMIT}"
           cmake -S /tmp/opensta-src -B /tmp/opensta-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=OFF \
             -DCMAKE_INSTALL_PREFIX=/tmp/opensta-install
           cmake --build /tmp/opensta-build -j"$(nproc)"
           cmake --install /tmp/opensta-build
