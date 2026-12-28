@@ -30,10 +30,17 @@
 4. **Pre-Layout Sequential STA:** Executes `sta -exit asic/sta_ff_tree.tcl` and uploads `mnx8-sky130-prelayout-sta` (`retention-days: 7`) containing:
    - `ff_tree_check_setup.rpt` & `ff_tree_clocks.rpt` (clock & constraint coverage)
    - `ff_tree_wns_tns.rpt` (WNS & TNS)
-   - `ff_tree_setup_critical.rpt` (setup critical reg-to-reg paths)
-   - `ff_tree_hold_summary.rpt` (hold timing summary)
+   - `ff_tree_setup_critical.rpt` & `ff_tree_hold_summary.rpt` (full-design setup/hold)
+   - `ff_tree_reg2reg_setup.rpt` & `ff_tree_reg2reg_hold.rpt` (internal register-to-register critical paths & pre-layout $F_{\max}$ estimate)
    - `ff_tree_unconstrained.rpt` (unconstrained paths)
    - `ff_tree_load_audit.txt` (electrical load audit)
+
+### Observed Phase 6.13 Pilot Results (`50.0 ns` / `20 MHz` Provisional Clock)
+- **Setup WNS / TNS:** `0.00 ns` / `0.00 ns` (worst full-design setup slack `+28.5829 ns` on `dbg_reg_sel -> dbg_reg_val`)
+- **Worst Hold Slack:** `+0.387 ns`
+- **Electrical Violations:** `0` (`5,204` cells)
+- **RTL & Gate-Level Verification:** `27/27` RTL tests + SKY130 gate-level equivalence `PASS`
+- **Phase 6.14 Addition:** Removed unsupported `nets` field from `report_checks` and added dedicated `-from [all_registers] -to [all_registers]` reports to isolate the true internal reg-to-reg critical path and pre-layout $F_{\max}$.
 
 ---
 

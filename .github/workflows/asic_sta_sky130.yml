@@ -114,10 +114,23 @@ jobs:
           echo "=== PRE-LAYOUT STA ONLY (sky130_fd_sc_hd__tt_025C_1v80.lib, NO ROUTING PARASITICS) ==="
           echo "Provisional Clock Period: ${MNX8_CLK_PERIOD} ns"
           cat asic/reports/sta/ff_tree_wns_tns.rpt
+          echo "--- Worst Internal Reg-to-Reg Setup Path & Pre-Layout Fmax Estimate ---"
+          python3 -c "
+          import re
+          txt = open('asic/reports/sta/ff_tree_reg2reg_setup.rpt').read()
+          print('\n'.join(txt.splitlines()[:35]))
+          m = re.search(r'^\s*([+-]?[0-9.]+)\s+slack\s+\(', txt, re.M)
+          if m:
+              slack = float(m.group(1))
+              period = float('${MNX8_CLK_PERIOD}')
+              tmin = period - slack
+              fmax = (1000.0 / tmin) if tmin > 0 else 0.0
+              print(f'Reg2Reg Setup Slack: {slack:.4f} ns | Min Period (pre-layout): {tmin:.4f} ns | Est. Pre-Layout Fmax: {fmax:.2f} MHz')
+          "
+          echo "--- Worst Internal Reg-to-Reg Hold Path ---"
+          head -n 30 asic/reports/sta/ff_tree_reg2reg_hold.rpt
           echo "--- Clock Properties ---"
           cat asic/reports/sta/ff_tree_clocks.rpt
-          echo "--- Check Setup ---"
-          head -n 40 asic/reports/sta/ff_tree_check_setup.rpt
 
       - name: Upload Pre-Layout STA Reports (7-day retention)
         uses: actions/upload-artifact@v4
@@ -130,5 +143,7 @@ jobs:
             asic/reports/sta/ff_tree_wns_tns.rpt
             asic/reports/sta/ff_tree_setup_critical.rpt
             asic/reports/sta/ff_tree_hold_summary.rpt
+            asic/reports/sta/ff_tree_reg2reg_setup.rpt
+            asic/reports/sta/ff_tree_reg2reg_hold.rpt
             asic/reports/sta/ff_tree_unconstrained.rpt
             asic/reports/sta/ff_tree_load_audit.txt

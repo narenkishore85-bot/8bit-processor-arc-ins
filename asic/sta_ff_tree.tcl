@@ -13,7 +13,14 @@ check_setup -verbose > asic/reports/sta/ff_tree_check_setup.rpt
 report_clock_properties > asic/reports/sta/ff_tree_clocks.rpt
 report_wns > asic/reports/sta/ff_tree_wns_tns.rpt
 report_tns >> asic/reports/sta/ff_tree_wns_tns.rpt
-report_checks -path_delay max -fields {slew cap input_pins nets fanout} -format full_clock_expanded -digits 4 > asic/reports/sta/ff_tree_setup_critical.rpt
-report_checks -path_delay min -fields {slew cap input_pins nets fanout} -format full_clock_expanded -digits 4 > asic/reports/sta/ff_tree_hold_summary.rpt
+
+# Full design worst paths (includes I/O-constrained debug paths)
+report_checks -path_delay max -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > asic/reports/sta/ff_tree_setup_critical.rpt
+report_checks -path_delay min -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > asic/reports/sta/ff_tree_hold_summary.rpt
+
+# Dedicated internal register-to-register setup and hold critical paths
+report_checks -from [all_registers] -to [all_registers] -path_delay max -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > asic/reports/sta/ff_tree_reg2reg_setup.rpt
+report_checks -from [all_registers] -to [all_registers] -path_delay min -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > asic/reports/sta/ff_tree_reg2reg_hold.rpt
+
 report_checks -unconstrained -path_delay max -digits 4 > asic/reports/sta/ff_tree_unconstrained.rpt
 exit
