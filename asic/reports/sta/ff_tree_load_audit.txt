@@ -1,0 +1,19 @@
+Electrical Load Audit: asic\output\exp_ff_tree\mnx8_sky130_ff_tree.v
+============================================================================
+Total driven internal nets audited : 5195
+Missing Liberty pin/max_cap data   : 0
+Total max_capacitance violations   : 0 (FF drivers: 0)
+----------------------------------------------------------------------------
+Top 12 Nets by Load Ratio (Cout_fF / Cmax_fF):
+  [OK  ]   0.38x | fan= 28 | Cout=   62.23 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> dbg_instruction[4]
+  [OK  ]   0.37x | fan= 11 | Cout=   40.07 fF | Cmax= 108.04 fF | sky130_fd_sc_hd__mux2i_2.Y -> _1341_
+  [OK  ]   0.37x | fan= 27 | Cout=   59.51 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> dbg_pc[3]
+  [OK  ]   0.35x | fan=  8 | Cout=   18.49 fF | Cmax=  52.20 fF | sky130_fd_sc_hd__nor3_1.Y -> _0977_
+  [OK  ]   0.33x | fan= 16 | Cout=   39.32 fF | Cmax= 118.11 fF | sky130_fd_sc_hd__a31oi_2.Y -> _2052_
+  [OK  ]   0.31x | fan=  8 | Cout=   26.32 fF | Cmax=  86.07 fF | sky130_fd_sc_hd__nor2_1.Y -> _0127_
+  [OK  ]   0.31x | fan=  8 | Cout=   26.32 fF | Cmax=  86.07 fF | sky130_fd_sc_hd__nor2_1.Y -> _0238_
+  [OK  ]   0.31x | fan=  8 | Cout=   26.32 fF | Cmax=  86.07 fF | sky130_fd_sc_hd__nor2_1.Y -> _0305_
+  [OK  ]   0.31x | fan=  8 | Cout=   26.32 fF | Cmax=  86.07 fF | sky130_fd_sc_hd__nor2_1.Y -> _0316_
+  [OK  ]   0.31x | fan=  8 | Cout=   26.32 fF | Cmax=  86.07 fF | sky130_fd_sc_hd__nor2_1.Y -> _0327_
+  [OK  ]   0.31x | fan=  8 | Cout=   26.32 fF | Cmax=  86.07 fF | sky130_fd_sc_hd__nor2_1.Y -> _0338_
+  [OK  ]   0.31x | fan=  8 | Cout=   26.32 fF | Cmax=  86.07 fF | sky130_fd_sc_hd__nor2_1.Y -> _0349_

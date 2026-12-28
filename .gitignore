@@ -1,6 +1,14 @@
 # Simulation/build outputs
 output/*
 !output/.gitkeep
+synthesis/output/*
+!synthesis/output/.gitkeep
+asic/output/*
+!asic/output/.gitkeep
+asic/reports/sta/*.log
+asic/pdk/*.lib
+asic/pdk/*.v
+asic/pdk/verilog/
 *.vcd
 *.fst
 *.lxt

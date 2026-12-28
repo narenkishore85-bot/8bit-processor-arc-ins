@@ -1,0 +1,209 @@
+
+23. Printing statistics.
+
+=== processor_top ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        9 wires
+       45 wire bits
+        9 public wires
+       45 public wire bits
+        9 ports
+       45 port bits
+        1 submodules
+        1   $paramod$d285c4c4c075c47df09adbfdedb477b76d7152e4\processor_core
+
+=== $paramod$d285c4c4c075c47df09adbfdedb477b76d7152e4\processor_core ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      107 wires
+      251 wire bits
+       46 public wires
+      190 public wire bits
+        9 ports
+       45 port bits
+      101 cells
+       61   $_NAND_
+        3   $_NOR_
+        5   $_NOT_
+       32   $_SDFFE_PP0P_
+        9 submodules
+        1   $paramod$d285c4c4c075c47df09adbfdedb477b76d7152e4\instruction_memory
+        1   alu
+        1   control_unit
+        1   data_memory
+        1   decoder
+        1   flags
+        1   instruction_register
+        1   pc
+        1   register_file
+
+=== register_file ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      726 wires
+      834 wire bits
+       19 public wires
+      111 public wire bits
+       11 ports
+       47 port bits
+      804 cells
+       64   $_DFFE_PP_
+      426   $_NAND_
+      250   $_NOR_
+       64   $_NOT_
+
+=== pc ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       64 wires
+       78 wire bits
+        6 public wires
+       20 public wire bits
+        6 ports
+       20 port bits
+       66 cells
+       31   $_NAND_
+       17   $_NOR_
+       10   $_NOT_
+        8   $_SDFFE_PP0P_
+
+=== instruction_register ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        5 wires
+       35 wire bits
+        5 public wires
+       35 public wire bits
+        5 ports
+       35 port bits
+       16 cells
+       16   $_SDFFE_PP0P_
+
+=== $paramod$d285c4c4c075c47df09adbfdedb477b76d7152e4\instruction_memory ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       13 wires
+       35 wire bits
+        3 public wires
+       25 public wire bits
+        3 ports
+       25 port bits
+       15 cells
+        3   $_NAND_
+        9   $_NOR_
+        3   $_NOT_
+
+=== flags ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       11 wires
+       11 wire bits
+       11 public wires
+       11 public wire bits
+       11 ports
+       11 port bits
+        4 cells
+        4   $_SDFFE_PP0P_
+
+=== decoder ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        7 wires
+       49 wire bits
+        7 public wires
+       49 public wire bits
+        7 ports
+       49 port bits
+
+=== data_memory ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     7371 wires
+     9198 wire bits
+      261 public wires
+     2074 public wire bits
+        5 ports
+       26 port bits
+     9180 cells
+     2048   $_DFFE_PP_
+     6385   $_NAND_
+      303   $_NOR_
+      444   $_NOT_
+
+=== control_unit ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      154 wires
+      163 wire bits
+       21 public wires
+       30 public wire bits
+       21 ports
+       30 port bits
+      152 cells
+       60   $_NAND_
+       67   $_NOR_
+       22   $_NOT_
+        3   $_SDFF_PP0_
+
+=== alu ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      447 wires
+      471 wire bits
+        8 public wires
+       32 public wire bits
+        8 ports
+       32 port bits
+      450 cells
+      218   $_NAND_
+      175   $_NOR_
+       57   $_NOT_
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+    10788 processor_top
+      101 $paramod$d285c4c4c075c47df09adbfdedb477b76d7152e4\processor_core
+       15   $paramod$d285c4c4c075c47df09adbfdedb477b76d7152e4\instruction_memory
+      450   alu
+      152   control_unit
+     9180   data_memory
+        4   flags
+       16   instruction_register
+       66   pc
+      804   register_file
+
+        +----------Count including submodules.
+        | 
+     8914 wires
+    11170 wire bits
+      396 public wires
+     2622 public wire bits
+       95 ports
+      365 port bits
+        - memories
+        - memory bits
+        - processes
+    10788 cells
+     2112   $_DFFE_PP_
+     7184   $_NAND_
+      824   $_NOR_
+      605   $_NOT_
+       60   $_SDFFE_PP0P_
+        3   $_SDFF_PP0_
+        1 submodules
+        1   $paramod$d285c4c4c075c47df09adbfdedb477b76d7152e4\processor_core
+

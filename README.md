@@ -8,9 +8,9 @@
   </a>
 </p>
 
-**MNX-8** is a verified single-cycle 8-bit Harvard-architecture RISC processor implemented in synthesizable Verilog RTL, accompanied by an authoritative 20-instruction ISA specification, a two-pass Python assembler, and a self-checking Icarus Verilog verification suite.
+**MNX-8** is a verified **synchronous multicycle 8-bit Harvard-architecture RISC processor** implemented in synthesizable Verilog RTL, accompanied by an authoritative 20-instruction ISA specification, a two-pass Python assembler, and a self-checking Icarus Verilog verification suite.
 
-The processor fetches 16-bit instructions from a 256-word instruction memory, decodes register/immediate/jump operands, executes arithmetic, logic, shift, compare, and memory operations across eight 8-bit general-purpose registers (`R0`–`R7`), updates synchronous status flags (`C`, `Z`, `N`, `V`), and supports conditional/unconditional branching.
+The processor fetches 16-bit instructions from a 256-word program ROM into an Instruction Register (`IR`), decodes register/immediate/jump operands, sequences operations through a 7-state control FSM (`RESET`, `FETCH`, `DECODE`, `EXECUTE`, `MEMORY`, `WRITEBACK`, `HALTED`) across eight 8-bit general-purpose registers (`R0`–`R7`), updates synchronous status flags (`C`, `Z`, `N`, `V`), and supports conditional/unconditional branching.
 
 ---
 
@@ -18,7 +18,7 @@ The processor fetches 16-bit instructions from a 256-word instruction memory, de
 
 | Property | Specification |
 |---|---|
-| **Architecture Class** | Single-cycle 8-bit Harvard RISC |
+| **Architecture Class** | Synchronous multicycle 8-bit Harvard RISC (2–5 cycles/instruction) |
 | **Data Width** | 8 bits |
 | **Instruction Width** | 16 bits |
 | **Instruction Set** | 20 instructions (`NOP` – `HALT`) |
@@ -60,13 +60,21 @@ flowchart LR
     WB -->|write_back_data| RF
 ```
 
-### Single-Cycle Execution Flow
+### Multicycle Execution Flow
 
 ```mermaid
 flowchart LR
-    F["1. Fetch\nIMEM[PC]"] --> D["2. Decode & Control\nExtract fields + gen signals"]
-    D --> E["3. Execute / Memory\nALU op or DMEM read"]
-    E --> W["4. Clock Edge Update\nLatch RD, DMEM, Flags, PC"]
+    R["RESET"] --> F["FETCH\nIR <= IMEM[PC]"]
+    F --> D["DECODE\nDecode IR, latch A/B"]
+    D -->|HALT| H["HALTED\nFreeze state"]
+    D -->|NOP| F
+    D -->|Other| E["EXECUTE\nALU / Branch / Addr"]
+    E -->|CMP, Branch| F
+    E -->|LOAD, STORE| M["MEMORY\nMDR <= DMEM / Write"]
+    E -->|ALU, LDI, MOV| W["WRITEBACK\nRD <= ALUOut"]
+    M -->|STORE| F
+    M -->|LOAD| W
+    W --> F
 ```
 
 ---
@@ -143,6 +151,37 @@ This generates `mem/program.mem`:
 python assembler/assembler.py path/to/program.asm path/to/output.mem
 ```
 
+### Demonstration Programs (`assembler/demos/`)
+
+Six self-contained machine-code demonstration programs are included and automatically assembled into `mem/demos/`:
+
+| Program | Assembly Source | Machine Code | Description & Expected Result |
+|---|---|---|---|
+| **Addition** | [demo_add.asm](assembler/demos/demo_add.asm) | `mem/demos/demo_add.mem` | `15 + 27 = 42` (`R2`, `Mem[0]`) and `200 + 100 = 44` (`R5`, `Mem[1]`, `C=1`) |
+| **Subtraction** | [demo_sub.asm](assembler/demos/demo_sub.asm) | `mem/demos/demo_sub.mem` | `50 - 18 = 32` (`R2`, `Mem[0]`) and `10 - 15 = 251` (`R5`, `Mem[1]`, `N=1`) |
+| **Array Summation** | [demo_array_sum.asm](assembler/demos/demo_array_sum.asm) | `mem/demos/demo_array_sum.mem` | Stores `[10, 20, 30, 40, 50]` to `Mem[0..4]`, loads & sums to `150` (`R2`, `Mem[5]`) |
+| **Fibonacci** | [demo_fibonacci.asm](assembler/demos/demo_fibonacci.asm) | `mem/demos/demo_fibonacci.mem` | Iterative loop computing `F(10) = 55` (`R1`, `Mem[0]`) and `F(9) = 34` (`R0`, `Mem[1]`) |
+| **Factorial** | [demo_factorial.asm](assembler/demos/demo_factorial.asm) | `mem/demos/demo_factorial.mem` | Nested iterative multiplication computing `5! = 120` (`R0`, `Mem[0]`) |
+| **Branch & Loop** | [demo_branch_loop.asm](assembler/demos/demo_branch_loop.asm) | `mem/demos/demo_branch_loop.mem` | Countdown sum `1..5 = 15` (`R2`, `Mem[0]`) and `BEQ`/`BNE`/`BC`/`BN`/`JMP` checks (`R7=1`) |
+
+---
+
+## Interactive Program Execution
+
+To run your own assembly programs on the MNX-8 RTL independently of the automated verification suite:
+
+1. Edit `assembler/sample.asm`.
+2. Assemble it into `mem/program.mem`:
+   ```bash
+   python assembler/assembler.py
+   ```
+3. Run the program on the processor RTL:
+   ```bash
+   python run_program.py
+   ```
+
+`run_program.py` compiles `tb/run_program_tb.v` with the processor RTL, executes `mem/program.mem` until `HALT` (or `--max-cycles`, default `1000`), and prints the execution status, executed cycles, `PC`, flags (`C`, `Z`, `N`, `V`), and registers `R0`–`R7`.
+
 ---
 
 ## Simulation & Verification
@@ -169,9 +208,14 @@ python run_tests.py
 | `tb/alu_tb.v` | All ALU ops, carry/overflow boundaries, zero/negative flags (28 checks) | **PASS** |
 | `tb/register_file_tb.v` | Reset, R0–R7 writes, 3-port reads, `write_enable` gating (17 checks) | **PASS** |
 | `tb/decoder_tb.v` | R-type, I-type, J-type, and HALT field extraction (4 checks) | **PASS** |
-| `tb/control_unit_tb.v` | All 20 opcodes, taken/not-taken branches, reserved opcodes (26 checks) | **PASS** |
+| `tb/control_unit_tb.v` | 7-state multicycle FSM, all 20 opcodes, taken/not-taken branches, HALT, reset (196 checks) | **PASS** |
 | `tb/processor_tb.v` | `sample.asm` execution, register values, PC at `HALT`, PC freeze | **PASS** |
-| `tb/processor_full_tb.v` | 42-cycle program covering all 20 instructions, branches, loop, memory, flags | **PASS** |
+| `tb/processor_full_tb.v` | 153-cycle program covering all 20 instructions, branches, loop, memory, flags, reset | **PASS** |
+| `tb/demo_programs_tb.v` | All 6 demonstration programs (add, sub, array sum, Fibonacci, factorial, branch/loop) + reset | **PASS** |
+| `tb/corner_case_tb.v` | Boundary values, overflow/underflow, same src/dst, RAM `[0]`/`[255]`, cycle-level FSM protocol (20 checks) | **PASS** |
+| `cosim_tb` (directed + random) | Bit-for-bit RTL vs. Python reference model (`test_isa`, `corner_cases`, `fibonacci`, `factorial`, seeds `101, 202, 303, 404, 505`) | **PASS** |
+
+Waveforms are exported to `output/processor_full_tb.vcd` and `output/demo_programs_tb.vcd` for inspection in GTKWave.
 
 ---
 
@@ -179,14 +223,45 @@ python run_tests.py
 
 - [ISA Specification (`docs/ISA.md`)](docs/ISA.md)
 - [Architecture & RTL Reference (`docs/architecture.md`)](docs/architecture.md)
+- [Phase 1 RTL Audit Report (`docs/rtl_audit.md`)](docs/rtl_audit.md)
+- [Verification Plan & Coverage Report (`docs/verification_plan.md`)](docs/verification_plan.md)
+- [Generic Synthesis Report (`docs/synthesis_report.md`)](docs/synthesis_report.md)
+- [Gate-Level Verification Report (`docs/gate_level_verification.md`)](docs/gate_level_verification.md)
+- [SKY130 ASIC Technology Mapping Guide (`docs/asic_sky130.md`)](docs/asic_sky130.md)
+- [SKY130 Pre-Layout STA Guide (`docs/sta_sky130.md`)](docs/sta_sky130.md)
+- [SKY130 ASIC Constraints Specification (`docs/asic_constraints.md`)](docs/asic_constraints.md)
+- [SKY130 Sequential STA Readiness (`docs/sta_readiness.md`)](docs/sta_readiness.md)
+- [Native Windows Physical Design Toolchain Audit (`docs/physical_design_toolchain_audit.md`)](docs/physical_design_toolchain_audit.md)
+- [Zero-Cost Remote ASIC Flow Feasibility (`docs/remote_asic_flow_feasibility.md`)](docs/remote_asic_flow_feasibility.md)
+- [GitHub Actions SKY130 STA Pilot (`docs/remote_sta_pilot.md`)](docs/remote_sta_pilot.md)
 - [FPGA Preparation Guide (`docs/fpga.md`)](docs/fpga.md)
+
+---
+
+## Generic Synthesis (Yosys + ABC)
+
+Reproducible generic gate-level synthesis targeting `processor_top` (`Yosys 0.72+141` + `ABC`, `cmos2` generic cells) is configured in [synthesis/synth_mnx8.ys](synthesis/synth_mnx8.ys) and [synthesis/run_synthesis.py](synthesis/run_synthesis.py):
+
+```bash
+python synthesis/run_synthesis.py
+```
+
+- **Pre-Flatten Hierarchical Total:** `10,788` generic cells (`8,613` combinational, `2,175` sequential FFs across `data_memory`, `register_file`, `alu`, `control_unit`, `processor_core`, `pc`, `instruction_register`, `instruction_memory`, and `flags`).
+- **Flattened Cross-Program Range:** `1,619` cells (`157` FFs) for `program.mem` (RAM pruned) up to `11,050`–`11,081` cells (`2,175` FFs) for full-ISA / RAM-exercising programs (`test_isa`, `corner_cases`).
+- **Gate-Level Equivalence:**
+  ```bash
+  python verification/run_gate_level.py
+  ```
+- **SKY130 HD ASIC Mapping & Gate-Level Verification (`mem/test_isa.mem`):** `4,925` mapped `sky130_fd_sc_hd__*` cells (`2,750` combinational, `2,175` sequential FFs, `0` unmapped, `0` `lpflow_*` via `asic/dont_use.txt`), `82,241.38` $\mu\text{m}^2$ pre-P&R standard-cell area, and **PASS** on post-mapping gate-level vs. RTL verification (`python verification/run_sky130_gate_level.py`).
+- **SKY130 Pre-Layout Timing (`abc stime -p`):** Worst combinational path delay **`21.98 ns`** (`21,982.65 ps`, `WireLoad = "none"`, dominated by `516`-fanout `nor2b_1` on FF-based `data_memory` write-enable decode) via `python asic/run_sky130_abc_timing.py`. Full OpenSTA setup/hold scripts (`100 ns` SDC) are prepared in `asic/sta_sky130.tcl`.
+  See [docs/synthesis_report.md](docs/synthesis_report.md), [docs/gate_level_verification.md](docs/gate_level_verification.md), [docs/asic_sky130.md](docs/asic_sky130.md), and [docs/sta_sky130.md](docs/sta_sky130.md) for full details and limitations.
 
 ---
 
 ## Current Limitations & Roadmap
 
-- **Current Scope:** Single-cycle execution only; no pipelining, forwarding, or peripheral interfaces (UART/FIFO) are implemented.
-- **FPGA Status:** `processor_top` separates board-facing clock, reset, and debug observability ports (`dbg_pc`, `dbg_instruction`, `dbg_reg_val`, `dbg_flags`, `dbg_halted`) from `processor_core`. Vendor synthesis, pin constraints (`.xdc`/`.qsf`/`.lpf`), and physical FPGA validation remain pending target board selection (see [docs/fpga.md](docs/fpga.md)).
+- **Current Scope:** Synchronous multicycle execution (2–5 cycles/instruction); no pipelining, interrupts, forwarding, or peripheral interfaces (UART/FIFO) are implemented.
+- **FPGA Status:** `processor_top` separates board-facing clock, reset, and read-only debug observability ports (`dbg_pc`, `dbg_instruction`, `dbg_reg_val`, `dbg_flags`, `dbg_halted`, `dbg_state`) from `processor_core`. Vendor synthesis, pin constraints (`.xdc`/`.qsf`/`.lpf`), and physical FPGA validation remain pending target board selection (see [docs/fpga.md](docs/fpga.md)).
 - **Planned Next Steps:**
   - Target an FPGA development board and add board-specific constraints and timing closure reports.
-  - Explore multi-cycle or pipelined microarchitecture extensions on a separate development branch.
+  - Evaluate synchronous-read BRAM inference for `instruction_memory` and `data_memory`, or explore pipelined microarchitecture extensions on a separate development branch.

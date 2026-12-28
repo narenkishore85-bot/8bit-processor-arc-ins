@@ -1,0 +1,9 @@
+MNX-8 SKY130 HD Technology Mapping Summary
+==========================================
+Liberty        : C:\Users\naren\Desktop\8bit-processor-arc-ins\asic\pdk\sky130_fd_sc_hd__tt_025C_1v80.lib
+ROM Program    : mem/test_isa.mem
+Total Cells    : 4925
+Mapped Comb    : 2750
+Mapped Seq(FF) : 2175
+Unmapped Cells : 0 (none)
+Liberty Area   : 82205.091200 um^2 (standard-cell area only)

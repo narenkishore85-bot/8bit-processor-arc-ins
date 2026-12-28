@@ -13,6 +13,7 @@ module processor_full_tb;
     wire [7:0]  dbg_reg_val;
     wire [3:0]  dbg_flags;
     wire        dbg_halted;
+    wire [2:0]  dbg_state;
 
     integer cycle;
     integer errors = 0;
@@ -30,7 +31,8 @@ module processor_full_tb;
         .dbg_instruction(dbg_instruction),
         .dbg_reg_val(dbg_reg_val),
         .dbg_flags(dbg_flags),
-        .dbg_halted(dbg_halted)
+        .dbg_halted(dbg_halted),
+        .dbg_state(dbg_state)
     );
 
     initial clk = 1'b0;
@@ -53,13 +55,16 @@ module processor_full_tb;
 
     initial
     begin
+        $dumpfile("output/processor_full_tb.vcd");
+        $dumpvars(0, processor_full_tb);
+
         dbg_reg_sel = 3'd0;
         reset       = 1'b1;
         cycle       = 0;
         #20;
         reset       = 1'b0;
 
-        while (!dbg_halted && cycle < 200)
+        while (!dbg_halted && cycle < 500)
         begin
             @(posedge clk);
             #1;
@@ -113,6 +118,39 @@ module processor_full_tb;
                     $display("FAIL [HALT]: PC changed from %0d to %0d", halt_pc, dbg_pc);
                     errors = errors + 1;
                 end
+            end
+
+            // Verify Reset clears PC, registers, flags, and halted state
+            reset = 1'b1;
+            @(posedge clk);
+            #1;
+            reset = 1'b0;
+            if (dbg_pc !== 8'd0 || dbg_flags !== 4'b0000 || dbg_halted !== 1'b0 || dbg_state !== 3'd0)
+            begin
+                $display("FAIL [RESET]: pc=%0d flags=%b halted=%b state=%0d",
+                    dbg_pc, dbg_flags, dbg_halted, dbg_state);
+                errors = errors + 1;
+            end
+            check_reg(3'd0, 8'd0);
+            check_reg(3'd7, 8'd0);
+
+            // Verify mid-execution reset (run 10 cycles, assert reset, verify restart)
+            repeat (10) @(posedge clk);
+            #1;
+            if (dbg_pc == 8'd0)
+            begin
+                $display("FAIL [MID_EXEC]: PC did not advance after reset release");
+                errors = errors + 1;
+            end
+            reset = 1'b1;
+            @(posedge clk);
+            #1;
+            reset = 1'b0;
+            if (dbg_pc !== 8'd0 || dbg_flags !== 4'b0000 || dbg_halted !== 1'b0)
+            begin
+                $display("FAIL [MID_RESET]: pc=%0d flags=%b halted=%b",
+                    dbg_pc, dbg_flags, dbg_halted);
+                errors = errors + 1;
             end
         end
 

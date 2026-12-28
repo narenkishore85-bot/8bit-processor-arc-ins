@@ -25,16 +25,17 @@ module instruction_memory
 
     initial
     begin
-
-        // Clear memory
-
+`ifdef SYNTHESIS
+        // Load program directly for synthesis ROM inference (avoids procedural zero-init $memwr conflict)
+        $readmemh(MEM_FILE, memory);
+`else
+        // Clear memory for deterministic simulation of unused addresses
         for(i = 0; i < MEM_DEPTH; i = i + 1)
             memory[i] = 16'h0000;
 
         // Load program if available
-
         $readmemh(MEM_FILE, memory);
-
+`endif
     end
 
     //========================================================

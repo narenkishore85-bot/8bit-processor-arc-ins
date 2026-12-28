@@ -1,0 +1,41 @@
+# Experimental SKY130 HD Mapping with ABC Delay-Constrained Buffering (-D 5000 ps = 5 ns)
+# Preserves baseline asic/output/mnx8_sky130_mapped.v and asic/reports/sky130_*
+
+read_verilog -Iinclude source/alu.v
+read_verilog -Iinclude source/control_unit.v
+read_verilog -Iinclude source/data_memory.v
+read_verilog -Iinclude source/decoder.v
+read_verilog -Iinclude source/flags.v
+read_verilog -Iinclude source/instruction_memory.v
+read_verilog -Iinclude source/instruction_register.v
+read_verilog -Iinclude source/pc.v
+read_verilog -Iinclude source/register_file.v
+read_verilog -Iinclude source/processor_core.v
+read_verilog -Iinclude source/processor_top.v
+
+chparam -set MEM_FILE "mem/test_isa.mem" processor_top
+hierarchy -check -top processor_top
+
+proc
+opt
+fsm
+opt
+memory
+opt
+techmap
+opt
+
+flatten
+opt -full
+
+read_liberty -lib asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+dfflibmap -liberty asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+abc -liberty asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib -dont_use sky130_fd_sc_hd__lpflow_* -D 5000 -script "+strash; &get -n; &fraig -x; &put; scorr; dc2; dretime; strash; &get -n; &dch -f; &nf {D}; &put; buffer; upsize {D}; stime -p"
+hilomap -hicell sky130_fd_sc_hd__conb_1 HI -locell sky130_fd_sc_hd__conb_1 LO
+opt_clean -purge
+
+check -assert
+
+tee -q -o asic/reports/sta/exp_buffered_stat.txt stat -liberty asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+tee -q -o asic/output/exp_buffered/stats.json stat -json
+write_verilog -noattr asic/output/exp_buffered/mnx8_sky130_buffered.v

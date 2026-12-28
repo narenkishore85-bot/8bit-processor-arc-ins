@@ -1,0 +1,46 @@
+# MNX-8 SKY130 HD Standard-Cell Technology Mapping Script (Yosys + ABC)
+# Note: Typically invoked via `python asic/run_sky130_synth.py` which substitutes
+#       SKY130_LIB and MEM_FILE dynamically into asic/output/synth_sky130_run.ys.
+#
+# Standalone usage (requires SKY130_LIB in current directory or edit path below):
+#   yosys -s asic/synth_sky130.ys -l asic/output/yosys_sky130.log
+
+read_verilog -Iinclude source/alu.v
+read_verilog -Iinclude source/control_unit.v
+read_verilog -Iinclude source/data_memory.v
+read_verilog -Iinclude source/decoder.v
+read_verilog -Iinclude source/flags.v
+read_verilog -Iinclude source/instruction_memory.v
+read_verilog -Iinclude source/instruction_register.v
+read_verilog -Iinclude source/pc.v
+read_verilog -Iinclude source/register_file.v
+read_verilog -Iinclude source/processor_core.v
+read_verilog -Iinclude source/processor_top.v
+
+chparam -set MEM_FILE "mem/test_isa.mem" processor_top
+hierarchy -check -top processor_top
+
+proc
+opt
+fsm
+opt
+memory
+opt
+techmap
+opt
+
+flatten
+opt -full
+
+read_liberty -lib asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+dfflibmap -liberty asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+abc -liberty asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib -dont_use sky130_fd_sc_hd__lpflow_*
+hilomap -hicell sky130_fd_sc_hd__conb_1 HI -locell sky130_fd_sc_hd__conb_1 LO
+opt_clean -purge
+
+check -assert
+
+tee -q -o asic/reports/sky130_stat.txt stat -liberty asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+tee -q -o asic/output/sky130_stats.json stat -json
+
+write_verilog -noattr asic/output/mnx8_sky130_mapped.v

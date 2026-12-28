@@ -1,0 +1,106 @@
+name: MNX-8 SKY130 Pre-Layout Sequential STA Pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      clk_period_ns:
+        description: "Provisional clock period in ns (default: 50.0)"
+        required: false
+        default: "50.0"
+
+jobs:
+  prelayout-sta:
+    runs-on: ubuntu-24.04
+
+    env:
+      ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
+      SKY130_LIB_SHA256: "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+      OPENSTA_COMMIT: "ff625de5abdf33e1e771495e7a44aadcb1c8ba68"
+      MNX8_CLK_PERIOD: ${{ github.event.inputs.clk_period_ns || '50.0' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Yosys, Icarus Verilog, and OpenSTA build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys iverilog cmake ninja-build g++ tcl-dev swig bison flex libeigen3-dev zlib1g-dev
+
+      - name: Download and verify pinned SKY130 HD Liberty library
+        run: |
+          mkdir -p asic/pdk
+          curl -fsSL "https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib" \
+            -o asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+          echo "${SKY130_LIB_SHA256}  asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib" | sha256sum -c -
+
+      - name: Cache OpenSTA build
+        id: cache-opensta
+        uses: actions/cache@v4
+        with:
+          path: /tmp/opensta-install
+          key: opensta-${{ runner.os }}-${{ env.OPENSTA_COMMIT }}
+
+      - name: Build pinned OpenSTA
+        if: steps.cache-opensta.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/The-OpenROAD-Project/OpenSTA.git /tmp/opensta-src
+          git -C /tmp/opensta-src checkout "${OPENSTA_COMMIT}"
+          cmake -S /tmp/opensta-src -B /tmp/opensta-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/tmp/opensta-install
+          cmake --build /tmp/opensta-build -j"$(nproc)"
+          cmake --install /tmp/opensta-build
+
+      - name: Add OpenSTA to PATH and verify binary
+        run: |
+          echo "/tmp/opensta-install/bin" >> "$GITHUB_PATH"
+          /tmp/opensta-install/bin/sta -version
+
+      - name: Regenerate FF buffer-tree netlist (mem/test_isa.mem)
+        run: |
+          mkdir -p asic/output/exp_ff_buffered asic/output/exp_ff_tree asic/reports/sta
+          yosys -s asic/exp_ff_buffered_sky130.ys -l asic/reports/sta/exp_ff_buffered.log
+          python3 asic/insert_ff_buffer_tree.py
+
+      - name: Verify electrical load, SDC ports, RTL suite, and SKY130 gate-level equivalence
+        run: |
+          python3 asic/audit_ff_load.py --netlist asic/output/exp_ff_tree/mnx8_sky130_ff_tree.v --out asic/reports/sta/ff_tree_load_audit.txt
+          grep -q "Total max_capacitance violations   : 0" asic/reports/sta/ff_tree_load_audit.txt
+          python3 asic/validate_sdc.py
+          python3 run_tests.py
+          python3 asic/fetch_sky130_models.py
+          python3 verification/run_sky130_gate_level.py --netlist asic/output/exp_ff_tree/mnx8_sky130_ff_tree.v
+
+      - name: Run OpenSTA Pre-Layout Sequential Timing Analysis
+        run: |
+          sta -exit asic/sta_ff_tree.tcl
+
+      - name: Print Pre-Layout STA Summary
+        run: |
+          echo "=== PRE-LAYOUT STA ONLY (sky130_fd_sc_hd__tt_025C_1v80.lib, NO ROUTING PARASITICS) ==="
+          echo "Provisional Clock Period: ${MNX8_CLK_PERIOD} ns"
+          cat asic/reports/sta/ff_tree_wns_tns.rpt
+          echo "--- Clock Properties ---"
+          cat asic/reports/sta/ff_tree_clocks.rpt
+          echo "--- Check Setup ---"
+          head -n 40 asic/reports/sta/ff_tree_check_setup.rpt
+
+      - name: Upload Pre-Layout STA Reports (7-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnx8-sky130-prelayout-sta
+          retention-days: 7
+          path: |
+            asic/reports/sta/ff_tree_check_setup.rpt
+            asic/reports/sta/ff_tree_clocks.rpt
+            asic/reports/sta/ff_tree_wns_tns.rpt
+            asic/reports/sta/ff_tree_setup_critical.rpt
+            asic/reports/sta/ff_tree_hold_summary.rpt
+            asic/reports/sta/ff_tree_unconstrained.rpt
+            asic/reports/sta/ff_tree_load_audit.txt

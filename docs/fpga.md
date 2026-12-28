@@ -13,7 +13,8 @@ The RTL has been structured for FPGA synthesis without inventing board-specific 
   - `dbg_instruction[15:0]` (output): current fetched instruction word
   - `dbg_reg_val[7:0]` (output): combinational read of selected register
   - `dbg_flags[3:0]` (output): `{carry, zero, negative, overflow}`
-  - `dbg_halted` (output): high when `opcode == OP_HALT`
+  - `dbg_halted` (output): high when the control FSM is in `STATE_HALTED`
+  - `dbg_state[2:0]` (output): current multicycle FSM state (`0=RESET` .. `6=HALTED`)
 - **Memory Initialization:** `instruction_memory` uses `$readmemh(MEM_FILE, memory)` inside an `initial` block, which is supported for ROM/BRAM initialization by Vivado, Quartus, and Yosys. `data_memory` initializes to `0x00` and infers distributed RAM (async read, sync write).
 - **Synthesizable RTL:** No simulation-only `$display`, `#delay`, or non-synthesizable constructs exist in `source/*.v`. Empty placeholder files have been removed, and all RTL compiles cleanly with `iverilog -Wall`.
 

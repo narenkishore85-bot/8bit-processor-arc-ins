@@ -1,0 +1,19 @@
+Electrical Load Audit: asic\output\exp_ff_buffered\mnx8_sky130_ff_buffered.v
+============================================================================
+Total driven internal nets audited : 5131
+Missing Liberty pin/max_cap data   : 0
+Total max_capacitance violations   : 8 (FF drivers: 8)
+----------------------------------------------------------------------------
+Top 12 Nets by Load Ratio (Cout_fF / Cmax_fF):
+  [VIOL]   2.98x | fan=267 | Cout=  483.58 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [7]
+  [VIOL]   2.98x | fan=264 | Cout=  482.74 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [4]
+  [VIOL]   2.98x | fan=264 | Cout=  482.73 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [2]
+  [VIOL]   2.96x | fan=265 | Cout=  479.47 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [0]
+  [VIOL]   2.96x | fan=264 | Cout=  479.18 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [1]
+  [VIOL]   2.96x | fan=264 | Cout=  478.91 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [6]
+  [VIOL]   2.95x | fan=264 | Cout=  478.88 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [3]
+  [VIOL]   2.95x | fan=264 | Cout=  478.28 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> \CPU.ALU.A [5]
+  [OK  ]   0.38x | fan= 28 | Cout=   62.23 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> dbg_instruction[4]
+  [OK  ]   0.37x | fan= 11 | Cout=   40.07 fF | Cmax= 108.04 fF | sky130_fd_sc_hd__mux2i_2.Y -> _1341_
+  [OK  ]   0.37x | fan= 27 | Cout=   59.51 fF | Cmax= 162.06 fF | sky130_fd_sc_hd__dfxtp_1.Q -> dbg_pc[3]
+  [OK  ]   0.35x | fan=  8 | Cout=   18.49 fF | Cmax=  52.20 fF | sky130_fd_sc_hd__nor3_1.Y -> _0977_

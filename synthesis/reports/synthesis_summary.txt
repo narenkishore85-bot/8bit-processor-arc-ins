@@ -1,0 +1,14 @@
+MNX-8 Generic Synthesis Summary (Yosys + ABC)
+=============================================
+Top Module          : processor_top (flattened)
+Total Cells         : 1619
+Combinational Cells : 1462 (incl. 0 MUX)
+Sequential (FF)     : 157
+Non-Generic Cells   : 0
+Cell Breakdown:
+  $_DFFE_PP_               : 104
+  $_NAND_                  : 674
+  $_NOR_                   : 426
+  $_NOT_                   : 362
+  $_SDFFE_PP0P_            : 50
+  $_SDFF_PP0_              : 3

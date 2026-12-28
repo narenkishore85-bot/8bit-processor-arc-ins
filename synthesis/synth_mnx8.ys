@@ -1,0 +1,49 @@
+# MNX-8 Generic Gate-Level Synthesis Script (Yosys + ABC)
+# Top Module: processor_top
+
+# 1. Read all synthesizable RTL with include path
+read_verilog -Iinclude source/alu.v
+read_verilog -Iinclude source/control_unit.v
+read_verilog -Iinclude source/data_memory.v
+read_verilog -Iinclude source/decoder.v
+read_verilog -Iinclude source/flags.v
+read_verilog -Iinclude source/instruction_memory.v
+read_verilog -Iinclude source/instruction_register.v
+read_verilog -Iinclude source/pc.v
+read_verilog -Iinclude source/register_file.v
+read_verilog -Iinclude source/processor_core.v
+read_verilog -Iinclude source/processor_top.v
+
+# 2. Elaborate hierarchy and check for unresolved modules
+hierarchy -check -top processor_top
+
+# 3. High-level synthesis: processes, FSMs, memories, generic techmap
+proc
+opt
+fsm
+opt
+memory
+opt
+techmap
+opt
+
+# 4. Map per-module combinational logic via ABC and record hierarchical stats
+abc -g cmos2
+opt_clean -purge
+tee -q -o synthesis/reports/yosys_stat_hier.txt stat
+
+# 5. Flatten hierarchy into processor_top and re-optimize across boundaries
+flatten
+opt -full
+abc -g cmos2
+opt_clean -purge
+
+# 6. Structural netlist checks (multiple drivers, loops, undriven, latches)
+check -assert
+
+# 7. Print and export flattened top-level statistics
+tee -q -o synthesis/reports/yosys_stat.txt stat
+tee -q -o synthesis/output/synth_stats.json stat -json
+
+# 8. Write flattened generic gate-level Verilog netlist
+write_verilog -noattr synthesis/output/mnx8_synth.v

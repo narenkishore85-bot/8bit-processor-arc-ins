@@ -3,8 +3,8 @@
 //======================================================================
 // MNX-8 FPGA-Facing Top Module
 //======================================================================
-// Wraps processor_core with board-agnostic clock, active-high reset,
-// and debug observability ports suitable for LEDs, 7-segment displays,
+// Exposes only clock, active-high synchronous reset, and read-only
+// debug observability ports for simulation, LEDs, 7-segment displays,
 // or an Integrated Logic Analyzer (ILA).
 //
 // Board-specific constraints (pinouts, clock frequency/PLL, reset
@@ -24,7 +24,8 @@ module processor_top
     output wire [15:0] dbg_instruction,
     output wire [7:0]  dbg_reg_val,
     output wire [3:0]  dbg_flags,
-    output wire        dbg_halted
+    output wire        dbg_halted,
+    output wire [2:0]  dbg_state
 );
 
     processor_core
@@ -40,7 +41,8 @@ module processor_top
         .dbg_instruction(dbg_instruction),
         .dbg_reg_data(dbg_reg_val),
         .dbg_flags(dbg_flags),
-        .dbg_halted(dbg_halted)
+        .dbg_halted(dbg_halted),
+        .dbg_state(dbg_state)
     );
 
 endmodule

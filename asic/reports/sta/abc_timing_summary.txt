@@ -1,0 +1,8 @@
+MNX-8 Windows-Native SKY130 Liberty Timing Estimation (ABC stime -p)
+======================================================================
+ABC: WireLoad = "none"  Gates =   2750 (  0.3 %)   Cap =  4.4 ff (  2.3 %)   Area =    17559.34 ( 94.4 %)   Delay = 21982.65 ps  (  5.0 %)
+ABC: Path  0 --      13 : 0    9 pi                       A =   0.00  Df =   0.0   -0.0 ps  S =   0.0 ps  Cin =  0.0 ff  Cout =  19.5 ff  Cmax =   0.0 ff  G =    0
+ABC: Path  1 --    2613 : 2  516 sky130_fd_sc_hd__nor2b_1 A =   6.26  Df =16690.7-12766.7 ps  S =22980.4 ps  Cin =  1.9 ff  Cout =1288.1 ff  Cmax =  82.4 ff  G =63574
+ABC: Path  2 --    2631 : 2   16 sky130_fd_sc_hd__nand2_1 A =   3.75  Df =21361.0-15295.2 ps  S =4715.2 ps  Cin =  2.3 ff  Cout =  39.5 ff  Cmax = 166.6 ff  G = 1635
+ABC: Path  3 --    2632 : 2    1 sky130_fd_sc_hd__nor2_1  A =   3.75  Df =21982.7-15917.2 ps  S = 410.9 ps  Cin =  2.4 ff  Cout =   0.0 ff  Cmax =  86.1 ff  G =    0
+ABC: Start-point = pi12 (\CPU.IR.instruction [1]).  End-point = po8 ($flatten\CPU.\DMEM.$memory\memory$wren[5][0][0]$y$3945).

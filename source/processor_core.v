@@ -14,19 +14,16 @@ module processor_core
     output wire [15:0] dbg_instruction,
     output wire [7:0]  dbg_reg_data,
     output wire [3:0]  dbg_flags,
-    output wire        dbg_halted
+    output wire        dbg_halted,
+    output wire [2:0]  dbg_state
 );
 
     //========================================================
-    // Program Counter
+    // Program Counter & Instruction Fetch
     //========================================================
 
-    wire [7:0] pc;
-
-    //========================================================
-    // Instruction
-    //========================================================
-
+    wire [7:0]  pc;
+    wire [15:0] imem_instruction;
     wire [15:0] instruction;
 
     //========================================================
@@ -41,12 +38,17 @@ module processor_core
     wire [10:0] jump_addr;
 
     //========================================================
-    // Register File
+    // Register File & Datapath Registers
     //========================================================
 
     wire [7:0] reg_data1;
     wire [7:0] reg_data2;
     wire [7:0] write_back_data;
+
+    reg  [7:0] reg_a;
+    reg  [7:0] reg_b;
+    reg  [7:0] alu_out;
+    reg  [7:0] mdr;
 
     //========================================================
     // ALU
@@ -77,15 +79,23 @@ module processor_core
     // Control Signals
     //========================================================
 
+    wire [2:0] fsm_state;
+
+    wire ir_write;
+    wire ab_write;
     wire reg_write;
     wire mem_write;
     wire mem_read;
+    wire mdr_write;
+    wire alu_out_write;
+    wire mem_to_reg;
 
     wire pc_load;
     wire pc_enable;
 
     wire flags_load;
     wire alu_src;
+    wire halted;
 
     wire [3:0] alu_sel;
 
@@ -104,7 +114,7 @@ module processor_core
     );
 
     //========================================================
-    // Instruction Memory
+    // Instruction Memory (Program ROM)
     //========================================================
 
     instruction_memory
@@ -115,6 +125,19 @@ module processor_core
     (
         .clk(clk),
         .address(pc),
+        .instruction(imem_instruction)
+    );
+
+    //========================================================
+    // Instruction Register (IR)
+    //========================================================
+
+    instruction_register IR
+    (
+        .clk(clk),
+        .reset(reset),
+        .ir_write(ir_write),
+        .next_instruction(imem_instruction),
         .instruction(instruction)
     );
 
@@ -134,20 +157,29 @@ module processor_core
     );
 
     //========================================================
-    // Control Unit
+    // Multicycle Control Unit (FSM)
     //========================================================
 
     control_unit CONTROL
     (
-        .opcode(opcode),
+        .clk(clk),
+        .reset(reset),
 
+        .opcode(opcode),
         .zero(zero),
         .carry(carry),
         .negative(negative),
 
+        .state(fsm_state),
+
+        .ir_write(ir_write),
+        .ab_write(ab_write),
         .reg_write(reg_write),
         .mem_write(mem_write),
         .mem_read(mem_read),
+        .mdr_write(mdr_write),
+        .alu_out_write(alu_out_write),
+        .mem_to_reg(mem_to_reg),
 
         .pc_load(pc_load),
         .pc_enable(pc_enable),
@@ -155,7 +187,8 @@ module processor_core
         .flags_load(flags_load),
 
         .alu_sel(alu_sel),
-        .alu_src(alu_src)
+        .alu_src(alu_src),
+        .halted(halted)
     );
 
     //========================================================
@@ -183,19 +216,45 @@ module processor_core
     );
 
     //========================================================
+    // Inter-Stage Datapath Registers (A, B, ALUOut, MDR)
+    //========================================================
+
+    always @(posedge clk)
+    begin
+        if (reset)
+        begin
+            reg_a   <= 8'h00;
+            reg_b   <= 8'h00;
+            alu_out <= 8'h00;
+            mdr     <= 8'h00;
+        end
+        else
+        begin
+            if (ab_write)
+            begin
+                reg_a <= reg_data1;
+                reg_b <= reg_data2;
+            end
+
+            if (alu_out_write)
+                alu_out <= alu_result;
+
+            if (mdr_write)
+                mdr <= mem_data;
+        end
+    end
+
+    //========================================================
     // ALU
     //========================================================
 
     alu ALU
     (
-        .A(reg_data1),
-
-        .B(alu_src ? immediate : reg_data2),
-
+        .A(reg_a),
+        .B(alu_src ? immediate : reg_b),
         .ALU_Sel(alu_sel),
 
         .Result(alu_result),
-
         .Carry(carry_flag),
         .Overflow(overflow_flag),
         .Zero(zero_flag),
@@ -225,38 +284,32 @@ module processor_core
     );
 
     //========================================================
-    // Data Memory
+    // Data Memory (Data RAM)
     //========================================================
 
     data_memory DMEM
     (
         .clk(clk),
-
         .we(mem_write),
-
         .address(immediate),
-
-        .write_data(reg_data1),
-
+        .write_data(reg_a),
         .read_data(mem_data)
     );
 
     //========================================================
-    // Write Back Logic
+    // Write-Back Multiplexer
     //========================================================
 
-    assign write_back_data =
-            mem_read ? mem_data :
-            alu_src  ? immediate :
-                       alu_result;
+    assign write_back_data = mem_to_reg ? mdr : alu_out;
 
     //========================================================
-    // Debug / Observability Outputs
+    // Read-Only Debug / Observability Outputs
     //========================================================
 
     assign dbg_pc          = pc;
     assign dbg_instruction = instruction;
     assign dbg_flags       = {carry, zero, negative, overflow};
-    assign dbg_halted      = (opcode == `OP_HALT);
+    assign dbg_halted      = halted;
+    assign dbg_state       = fsm_state;
 
 endmodule

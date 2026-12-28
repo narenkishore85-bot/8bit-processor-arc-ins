@@ -1,0 +1,5 @@
+# SKY130 HD cells excluded from unconstrained ABC combinational mapping
+# Reason: Low-power isolation cells (lpflow_*) are intended for multi-voltage
+# power-domain isolation (SLEEP/SLEEP_B) and should not be used as general
+# combinational buffers/inverters in single-rail synthesis.
+sky130_fd_sc_hd__lpflow_*
