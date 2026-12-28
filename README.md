@@ -234,6 +234,7 @@ Waveforms are exported to `output/processor_full_tb.vcd` and `output/demo_progra
 - [Native Windows Physical Design Toolchain Audit (`docs/physical_design_toolchain_audit.md`)](docs/physical_design_toolchain_audit.md)
 - [Zero-Cost Remote ASIC Flow Feasibility (`docs/remote_asic_flow_feasibility.md`)](docs/remote_asic_flow_feasibility.md)
 - [GitHub Actions SKY130 STA Pilot (`docs/remote_sta_pilot.md`)](docs/remote_sta_pilot.md)
+- [SKY130 Pre-Layout Power Estimation (`docs/power_sky130.md`)](docs/power_sky130.md)
 - [FPGA Preparation Guide (`docs/fpga.md`)](docs/fpga.md)
 
 ---

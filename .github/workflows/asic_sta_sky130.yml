@@ -103,11 +103,21 @@ jobs:
           python3 asic/validate_sdc.py
           python3 run_tests.py
           python3 asic/fetch_sky130_models.py --stats asic/output/exp_ff_buffered/stats.json
-          python3 verification/run_sky130_gate_level.py --netlist asic/output/exp_ff_tree/mnx8_sky130_ff_tree.v
+          python3 verification/run_sky130_gate_level.py --netlist asic/output/exp_ff_tree/mnx8_sky130_ff_tree.v --keep-vcd
 
       - name: Run OpenSTA Pre-Layout Sequential Timing Analysis
         run: |
           sta -exit asic/sta_ff_tree.tcl
+
+      - name: Run SKY130 Standard-Cell & Estimated Core Area Analysis
+        run: |
+          python3 asic/analyze_sky130_area.py
+
+      - name: Run OpenSTA Pre-Layout Power Analysis (20 MHz / 50 ns)
+        run: |
+          sta -exit asic/power_ff_tree.tcl
+          python3 asic/parse_power_reports.py
+          cat asic/reports/sky130_power_analysis.md
 
       - name: Print Pre-Layout STA Summary
         run: |
@@ -147,3 +157,8 @@ jobs:
             asic/reports/sta/ff_tree_reg2reg_hold.rpt
             asic/reports/sta/ff_tree_unconstrained.rpt
             asic/reports/sta/ff_tree_load_audit.txt
+            asic/reports/sky130_area_breakdown.csv
+            asic/reports/sky130_area_analysis.md
+            asic/reports/sky130_power_summary.csv
+            asic/reports/sky130_power_analysis.md
+            asic/reports/sta/ff_tree_power_*.rpt

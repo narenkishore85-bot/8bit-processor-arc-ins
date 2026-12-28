@@ -59,6 +59,7 @@ def parse_kv(stdout, prefix):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="MNX-8 SKY130 Post-Mapping Gate-Level Verification")
     parser.add_argument("--netlist", default=DEFAULT_MAPPED_NETLIST, help="Path to mapped SKY130 Verilog netlist")
+    parser.add_argument("--keep-vcd", action="store_true", help="Keep output/sky130_gate_tb.vcd on PASS")
     args = parser.parse_args(argv)
     mapped_netlist = args.netlist
 
@@ -154,7 +155,7 @@ def main(argv=None):
         print("RESULT: FAIL")
         return 1
 
-    if os.path.exists(gate_vcd_abs):
+    if not args.keep_vcd and os.path.exists(gate_vcd_abs):
         os.remove(gate_vcd_abs)
     print("[PASS] SKY130 mapped netlist matches RTL across all 20 ISA instructions, registers, flags, HALT, and reset.")
     print("RESULT: PASS")
