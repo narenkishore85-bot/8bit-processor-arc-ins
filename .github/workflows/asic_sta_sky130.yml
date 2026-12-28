@@ -16,6 +16,8 @@ jobs:
       ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
       SKY130_LIB_SHA256: "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
       OPENSTA_COMMIT: "ff625de5abdf33e1e771495e7a44aadcb1c8ba68"
+      OSS_CAD_TAG: "2026-12-28"
+      OSS_CAD_TGZ: "oss-cad-suite-linux-x64-20261228.tgz"
       MNX8_CLK_PERIOD: ${{ github.event.inputs.clk_period_ns || '50.0' }}
 
     steps:
@@ -27,10 +29,29 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Yosys, Icarus Verilog, and OpenSTA build dependencies
+      - name: Install Icarus Verilog and OpenSTA build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y yosys iverilog cmake ninja-build g++ tcl-dev swig bison flex libfl-dev libeigen3-dev zlib1g-dev
+          sudo apt-get install -y iverilog cmake ninja-build g++ tcl-dev swig bison flex libfl-dev libeigen3-dev zlib1g-dev
+
+      - name: Cache pinned OSS CAD Suite (Yosys 0.72+141 + ABC)
+        id: cache-osscad
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oss-cad-suite
+          key: osscad-${{ runner.os }}-${{ env.OSS_CAD_TAG }}
+
+      - name: Install pinned OSS CAD Suite (Yosys 0.72+141 + ABC)
+        if: steps.cache-osscad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_TAG}/${OSS_CAD_TGZ}" -o /tmp/osscad.tgz
+          tar -zxf /tmp/osscad.tgz -C /tmp
+          rm -f /tmp/osscad.tgz
+
+      - name: Add OSS CAD Suite to PATH and verify Yosys
+        run: |
+          echo "/tmp/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          /tmp/oss-cad-suite/bin/yosys -V
 
       - name: Download and verify pinned SKY130 HD Liberty library
         run: |
@@ -73,8 +94,10 @@ jobs:
           yosys -s asic/exp_ff_buffered_sky130.ys -l asic/reports/sta/exp_ff_buffered.log
           python3 asic/insert_ff_buffer_tree.py
 
-      - name: Verify electrical load, SDC ports, RTL suite, and SKY130 gate-level equivalence
+      - name: Verify electrical load, cell counts, SDC ports, RTL suite, and SKY130 gate-level equivalence
         run: |
+          ! grep -q "lpflow_" asic/output/exp_ff_tree/mnx8_sky130_ff_tree.v
+          python3 -c "import json; s=json.load(open('asic/output/exp_ff_buffered/stats.json')); c=s['modules']['\\\\processor_top']['num_cells']; assert c==5140, f'Expected 5140 pre-tree cells, got {c}'"
           python3 asic/audit_ff_load.py --netlist asic/output/exp_ff_tree/mnx8_sky130_ff_tree.v --out asic/reports/sta/ff_tree_load_audit.txt
           grep -q "Total max_capacitance violations   : 0" asic/reports/sta/ff_tree_load_audit.txt
           python3 asic/validate_sdc.py
