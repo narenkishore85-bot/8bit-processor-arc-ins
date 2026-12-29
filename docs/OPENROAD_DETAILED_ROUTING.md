@@ -9,8 +9,8 @@
 ## 1. Flow Overview
 
 1. **Database & Constraints:** Loads `sky130_fd_sc_hd__tt_025C_1v80.lib`, `asic/output/global_route/mnx8_global_route.odb` (with global-route guides and embedded SKY130 tech/cell LEF), and unmodified `asic/constraints/mnx8_sky130.sdc` (`50.0 ns` / `20 MHz`), then restores `set_propagated_clock [all_clocks]`.
-2. **Routing Layers & Pin Access:** Configures `set_routing_layers -signal met1-met5 -clock met3-met5` and executes `pin_access -bottom_routing_layer met1 -top_routing_layer met5`.
-3. **Detailed Routing (TritonRoute):** Executes `detailed_route -output_drc asic/reports/detailed_route/dr_drc.rpt -output_maze asic/output/detailed_route/dr_maze.log -bottom_routing_layer met1 -top_routing_layer met5 -verbose 1`.
+2. **Routing Layers & Pin Access:** Configures `set_routing_layers -signal met1-met5 -clock met3-met5` and executes `pin_access` (failing immediately on error; no deprecated `-bottom_routing_layer` / `-top_routing_layer` flags).
+3. **Detailed Routing (TritonRoute):** Executes `detailed_route -output_drc asic/reports/detailed_route/dr_drc.rpt -output_maze asic/output/detailed_route/dr_maze.log -verbose 1`.
 4. **Validation & Export:** Exports `mnx8_detailed_route.odb` and `mnx8_detailed_route.def`, audits every signal/clock net for `dbWire` completion, parses `DRT-0199` violation count, total wirelength, and total via count from `openroad_detailed_route.log`, and verifies `0` unrouted nets and `0` router DRC violations (without treating an empty `dr_drc.rpt` alone as proof).
 
 ---

@@ -136,14 +136,15 @@ set die_h    [expr {([$die_box yMax]  - [$die_box yMin])  / $dbu}]
 set core_w   [expr {([$core_box xMax] - [$core_box xMin]) / $dbu}]
 set core_h   [expr {([$core_box yMax] - [$core_box yMin]) / $dbu}]
 
-# 2. Configure SKY130 HD routing layers & pin access
+# 2. Configure SKY130 HD routing layers & pin access (fail immediately on error)
 if {[catch {set_routing_layers -signal met1-met5 -clock met3-met5} err]} {
-    lappend warnings "set_routing_layers: $err"
+    puts "ERROR: set_routing_layers failed: $err"
+    exit 1
 }
 
-if {[catch {pin_access -bottom_routing_layer met1 -top_routing_layer met5} pa_err]} {
-    lappend warnings "pin_access: $pa_err"
-    puts "WARN: pin_access returned: $pa_err"
+if {[catch {pin_access} pa_err]} {
+    puts "ERROR: pin_access failed: $pa_err"
+    exit 1
 }
 
 # 3. Execute OpenROAD Detailed Routing (TritonRoute)
@@ -153,8 +154,6 @@ set maze_log [file join $out_dir "dr_maze.log"]
 if {[catch {detailed_route \
         -output_drc $drc_rpt \
         -output_maze $maze_log \
-        -bottom_routing_layer met1 \
-        -top_routing_layer met5 \
         -verbose 1} dr_err]} {
     puts "ERROR: detailed_route failed: $dr_err"
     exit 1
