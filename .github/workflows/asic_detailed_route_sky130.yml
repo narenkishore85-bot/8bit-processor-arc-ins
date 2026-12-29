@@ -148,13 +148,22 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          openroad -exit asic/detailed_route_sky130.tcl | tee asic/reports/detailed_route/openroad_detailed_route.log
+          set +e
+          openroad -exit asic/detailed_route_sky130.tcl 2>&1 | tee asic/reports/detailed_route/openroad_detailed_route.log
+          rc=$?
+          echo "exit_code=${rc}" >> "$GITHUB_OUTPUT"
+          exit "${rc}"
 
       - name: Parse Detailed Routing Metrics and Print Summary
         if: always()
         run: |
+          if [ "${{ steps.detailed_route.outcome }}" != "success" ]; then
+            echo "=== FULL OPENROAD DETAILED ROUTING LOG (EXIT CODE: ${{ steps.detailed_route.outputs.exit_code }}) ==="
+            cat asic/reports/detailed_route/openroad_detailed_route.log || true
+            echo "=== END OPENROAD LOG ==="
+          fi
           if [ -f asic/reports/detailed_route/openroad_detailed_route.log ]; then
-            python3 asic/parse_detailed_route.py
+            python3 asic/parse_detailed_route.py || true
           fi
           cat asic/reports/detailed_route/dr_summary.rpt || true
           cat asic/reports/detailed_route/dr_report.md || true
@@ -178,8 +187,9 @@ jobs:
       - name: Validate Detailed Routing Outputs, Nets, and Router DRC
         run: |
           if [ "${{ steps.detailed_route.outcome }}" != "success" ]; then
-            echo "ERROR: OpenROAD detailed routing step failed."
-            exit 1
+            rc="${{ steps.detailed_route.outputs.exit_code }}"
+            echo "ERROR: OpenROAD detailed routing step failed (exit code: ${rc:-1})."
+            exit "${rc:-1}"
           fi
           for f in \
             asic/output/detailed_route/mnx8_detailed_route.odb \
