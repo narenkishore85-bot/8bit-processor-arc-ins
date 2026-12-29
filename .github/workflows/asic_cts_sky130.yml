@@ -1,0 +1,143 @@
+name: MNX-8 SKY130 OpenROAD CTS (Phase 6.21)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clk_period_ns:
+        description: "Clock period in ns (default: 50.0 = 20 MHz)"
+        required: false
+        default: "50.0"
+      utilization_pct:
+        description: "Target core utilization percent (default: 60)"
+        required: false
+        default: "60"
+      gp_density:
+        description: "Global placement target density (default: 0.60)"
+        required: false
+        default: "0.60"
+      aspect_ratio:
+        description: "Core aspect ratio height/width (default: 1.0)"
+        required: false
+        default: "1.0"
+      core_margin_um:
+        description: "Die-to-core margin in um (default: 10.0)"
+        required: false
+        default: "10.0"
+
+jobs:
+  openroad-cts:
+    runs-on: ubuntu-24.04
+
+    env:
+      ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
+      SKY130_LIB_SHA256: "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+      OSS_CAD_TAG: "2026-12-28"
+      OSS_CAD_TGZ: "oss-cad-suite-linux-x64-20261228.tgz"
+      MNX8_CLK_PERIOD: ${{ github.event.inputs.clk_period_ns || '50.0' }}
+      MNX8_UTILIZATION: ${{ github.event.inputs.utilization_pct || '60' }}
+      MNX8_GP_DENSITY: ${{ github.event.inputs.gp_density || '0.60' }}
+      MNX8_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '1.0' }}
+      MNX8_CORE_MARGIN: ${{ github.event.inputs.core_margin_um || '10.0' }}
+      MNX8_EXPECTED_PINS: "45"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pinned OSS CAD Suite (Yosys)
+        id: cache-osscad
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oss-cad-suite
+          key: osscad-${{ runner.os }}-${{ env.OSS_CAD_TAG }}
+
+      - name: Install pinned OSS CAD Suite
+        if: steps.cache-osscad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_TAG}/${OSS_CAD_TGZ}" -o /tmp/osscad.tgz
+          tar -zxf /tmp/osscad.tgz -C /tmp
+          rm -f /tmp/osscad.tgz
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "/tmp/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          /tmp/oss-cad-suite/bin/yosys -V
+
+      - name: Download SKY130 HD Liberty and LEF files from pinned ORFS commit
+        run: |
+          mkdir -p asic/pdk
+          BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hd"
+          curl -fsSL "${BASE}/lib/sky130_fd_sc_hd__tt_025C_1v80.lib" -o asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+          echo "${SKY130_LIB_SHA256}  asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib" | sha256sum -c -
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd.tlef" -o asic/pdk/sky130_fd_sc_hd.tlef
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd_merged.lef" -o asic/pdk/sky130_fd_sc_hd_merged.lef
+
+      - name: Install OpenROAD prebuilt binary (free, Ubuntu 24.04)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates
+          VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=5" \
+            | python3 -c "import sys,json; rels=json.load(sys.stdin); print(next(r['tag_name'] for r in rels if any(a['name'].endswith('_amd64.deb') for a in r.get('assets',[]))))")
+          DEB_URL=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases/tags/${VERSION}" \
+            | python3 -c "import sys,json; rel=json.load(sys.stdin); print(next(a['browser_download_url'] for a in rel['assets'] if a['name'].endswith('_amd64.deb')))")
+          echo "Downloading OpenROAD ${VERSION}: ${DEB_URL}"
+          curl -fSL "${DEB_URL}" -o /tmp/openroad.deb
+          sudo apt-get install -y /tmp/openroad.deb
+          rm -f /tmp/openroad.deb
+          openroad -version
+
+      - name: Regenerate Netlist, Floorplan, Global Placement, and Detailed Placement Baseline
+        run: |
+          mkdir -p asic/output/exp_ff_buffered asic/output/exp_ff_tree asic/reports/sta asic/output/floorplan asic/reports/floorplan asic/output/global_placement asic/reports/global_placement asic/output/detailed_placement asic/reports/detailed_placement asic/output/cts asic/reports/cts
+          yosys -s asic/exp_ff_buffered_sky130.ys -l asic/reports/sta/exp_ff_buffered.log
+          python3 asic/insert_ff_buffer_tree.py
+          python3 asic/validate_sdc.py
+          openroad -exit asic/floorplan_sky130.tcl | tee asic/reports/floorplan/openroad_floorplan.log
+          openroad -exit asic/global_placement_sky130.tcl | tee asic/reports/global_placement/openroad_global_placement.log
+          openroad -exit asic/detailed_placement_sky130.tcl | tee asic/reports/detailed_placement/openroad_detailed_placement.log
+
+      - name: Run OpenROAD Clock Tree Synthesis (NO routing)
+        run: |
+          set -o pipefail
+          openroad -exit asic/cts_sky130.tcl | tee asic/reports/cts/openroad_cts.log
+
+      - name: Generate CTS SVG Visualization and Print Summary
+        run: |
+          python3 asic/plot_cts.py
+          cat asic/reports/cts/cts_summary.rpt
+          cat asic/reports/cts/cts_legality.rpt
+          cat asic/reports/cts/cts_skew_latency.rpt
+          echo "--- Pre-CTS WNS/TNS ---"
+          cat asic/reports/cts/cts_pre_wns_tns.rpt
+          echo "--- Post-CTS WNS/TNS ---"
+          cat asic/reports/cts/cts_post_wns_tns.rpt
+
+      - name: Upload CTS Artifacts (7-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnx8-sky130-openroad-cts
+          retention-days: 7
+          path: |
+            asic/output/cts/mnx8_cts.odb
+            asic/output/cts/mnx8_cts.def
+            asic/reports/cts/cts_summary.rpt
+            asic/reports/cts/cts_legality.rpt
+            asic/reports/cts/cts_skew_latency.rpt
+            asic/reports/cts/cts_area.rpt
+            asic/reports/cts/cts_pre_wns_tns.rpt
+            asic/reports/cts/cts_pre_setup.rpt
+            asic/reports/cts/cts_pre_hold.rpt
+            asic/reports/cts/cts_pre_drv.rpt
+            asic/reports/cts/cts_post_wns_tns.rpt
+            asic/reports/cts/cts_post_setup.rpt
+            asic/reports/cts/cts_post_hold.rpt
+            asic/reports/cts/cts_post_drv.rpt
+            asic/reports/cts/cts_metrics.json
+            asic/reports/cts/cts_report.md
+            asic/reports/cts/mnx8_cts.svg
+            asic/reports/cts/openroad_cts.log
