@@ -150,6 +150,7 @@ jobs:
         if: always()
         run: |
           if [ -f asic/output/global_route/mnx8_global_route.def ]; then
+            python3 asic/test_plot_global_route.py
             python3 asic/plot_global_route.py
           fi
           cat asic/reports/global_route/gr_summary.rpt || true
@@ -213,7 +214,7 @@ jobs:
           wl = stats.get("total_wirelength_um", None)
           rects = stats.get("guide_rect_count", 0)
 
-          if not layers or tot_cap <= 0 or tot_dem <= 0 or tot_ovf is None or wl is None or wl <= 0 or rects <= 0:
+          if not layers or stats.get("unrecognized_rows") or not stats.get("aggregate_consistent") or tot_cap <= 0 or tot_dem <= 0 or tot_ovf is None or wl is None or wl <= 0 or rects <= 0:
               print(f"ERROR: Invalid or incomplete OpenROAD routing stats: {stats}", file=sys.stderr)
               sys.exit(1)
 

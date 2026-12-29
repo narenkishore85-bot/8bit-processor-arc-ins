@@ -67,7 +67,7 @@ def parse_guide_density(guide_path, dbu, die, nx=24, ny=24):
     dh = max(y1 - y0, 1.0)
     rect_cnt = 0
 
-    rect_re = re.compile(r"^\s*(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(met\d+)\s*$")
+    rect_re = re.compile(r"^\s*(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(\w+)\s*$")
     with open(guide_path, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             m = rect_re.match(line)
@@ -88,68 +88,123 @@ def parse_guide_density(guide_path, dbu, die, nx=24, ny=24):
     return grid, rect_cnt
 
 
-def parse_gr_log(log_path):
-    """Extract OpenROAD GRT layer resource, overflow, and wirelength metrics."""
+def parse_gr_log_text(txt):
+    """Extract OpenROAD GRT per-layer resource, demand, utilization, overflow, and wirelength."""
     info = {
         "layers": [],
         "total_wirelength_um": None,
-        "total_capacity": 0,
-        "total_demand": 0,
-        "total_overflow": 0,
-        "horiz_capacity": 0,
-        "horiz_demand": 0,
-        "vert_capacity": 0,
-        "vert_demand": 0,
+        "total_capacity": None,
+        "total_demand": None,
+        "total_overflow": None,
+        "horiz_capacity": None,
+        "horiz_demand": None,
+        "vert_capacity": None,
+        "vert_demand": None,
+        "total_utilization": None,
+        "aggregate_consistent": False,
+        "unrecognized_rows": [],
     }
-    if not os.path.isfile(log_path):
-        return info
 
-    txt = open(log_path, "r", encoding="utf-8", errors="replace").read()
-    # Match OpenROAD GRT resource rows: e.g. "met1     Horiz   0   0   0.00%   0 /  0" or similar
-    layer_re = re.compile(
-        r"^(met\d+)\s+(Horiz|Vert)\s+(\d+)\s+(\d+)\s+([0-9.]+%)\s+(\d+)\s*/\s*(\d+)",
-        re.M,
+    lines = txt.splitlines()
+
+    # Locate the Final congestion report / Layer Resource table
+    table_start = None
+    for idx, raw in enumerate(lines):
+        s = raw.strip()
+        if re.search(r"^Layer\s+Resource\s+Demand\s+Usage", s):
+            table_start = idx + 1
+
+    # Modern OpenROAD row:
+    #   <layer>  <resource>  <demand>  <usage%>  [H_ovf / V_ovf / Tot_ovf | Tot_ovf]
+    # Optional legacy direction token (Horiz|Vert) also supported if present.
+    row_re = re.compile(
+        r"^(?P<layer>(?:li|met|m|metal)\d+\w*)\s+"
+        r"(?:(?P<dir>Horiz|Vert)\s+)?"
+        r"(?P<cap>\d+)\s+"
+        r"(?P<dem>\d+)\s+"
+        r"(?P<util>[0-9.]+%)\s+"
+        r"(?P<tail>.+)$"
     )
-    for m in layer_re.finditer(txt):
-        layer, direction, cap, usage, util, ovf, max_ovf = (
-            m.group(1), m.group(2), int(m.group(3)), int(m.group(4)),
-            m.group(5), int(m.group(6)), int(m.group(7))
-        )
-        info["layers"].append({
-            "layer": layer,
-            "direction": direction,
-            "capacity": cap,
-            "demand": usage,
-            "utilization": util,
-            "overflow": ovf,
-            "max_h_v": max_ovf,
-        })
-        info["total_capacity"] += cap
-        info["total_demand"] += usage
-        info["total_overflow"] += ovf
-        if direction == "Horiz":
-            info["horiz_capacity"] += cap
-            info["horiz_demand"] += usage
-        else:
-            info["vert_capacity"] += cap
-            info["vert_demand"] += usage
+    tot_re = re.compile(
+        r"^Total\s+(?P<cap>\d+)\s+(?P<dem>\d+)\s+(?P<util>[0-9.]+%)\s+(?P<tail>.+)$"
+    )
 
-    m_tot = re.search(r"^Total\s+(\d+)\s+(\d+)\s+([0-9.]+%)\s+(\d+)", txt, re.M)
-    if m_tot:
-        info["total_capacity"] = int(m_tot.group(1))
-        info["total_demand"] = int(m_tot.group(2))
-        info["total_utilization"] = m_tot.group(3)
-        info["total_overflow"] = int(m_tot.group(4))
-    elif info["total_capacity"] > 0:
-        info["total_utilization"] = f"{100.0 * info['total_demand'] / info['total_capacity']:.2f}%"
-    else:
-        info["total_utilization"] = "NA"
+    if table_start is not None:
+        for raw in lines[table_start:]:
+            s = raw.strip()
+            if not s or set(s) <= set("-= "):
+                continue
+            if s.startswith("[INFO") or s.startswith("[WARN") or s.startswith("[ERROR"):
+                break
+            mt = tot_re.match(s)
+            if mt:
+                tail_nums = [int(x) for x in re.findall(r"\d+", mt.group("tail"))]
+                if not tail_nums:
+                    info["unrecognized_rows"].append(s)
+                    break
+                info["total_capacity"] = int(mt.group("cap"))
+                info["total_demand"] = int(mt.group("dem"))
+                info["total_utilization"] = mt.group("util")
+                info["total_overflow"] = tail_nums[-1]
+                break
+
+            mr = row_re.match(s)
+            if not mr:
+                # Ignore footer lines once we've already seen at least one layer or break on non-table text
+                info["unrecognized_rows"].append(s)
+                break
+
+            tail_nums = [int(x) for x in re.findall(r"\d+", mr.group("tail"))]
+            if not tail_nums:
+                info["unrecognized_rows"].append(s)
+                break
+
+            cap = int(mr.group("cap"))
+            dem = int(mr.group("dem"))
+            ovf = tail_nums[-1]
+            direction = mr.group("dir")
+
+            info["layers"].append({
+                "layer": mr.group("layer"),
+                "direction": direction,
+                "capacity": cap,
+                "demand": dem,
+                "utilization": mr.group("util"),
+                "overflow": ovf,
+            })
+            if direction == "Horiz":
+                info["horiz_capacity"] = (info["horiz_capacity"] or 0) + cap
+                info["horiz_demand"] = (info["horiz_demand"] or 0) + dem
+            elif direction == "Vert":
+                info["vert_capacity"] = (info["vert_capacity"] or 0) + cap
+                info["vert_demand"] = (info["vert_demand"] or 0) + dem
+
+    if info["layers"]:
+        sum_cap = sum(lr["capacity"] for lr in info["layers"])
+        sum_dem = sum(lr["demand"] for lr in info["layers"])
+        sum_ovf = sum(lr["overflow"] for lr in info["layers"])
+        if info["total_capacity"] is None:
+            info["total_capacity"] = sum_cap
+            info["total_demand"] = sum_dem
+            info["total_overflow"] = sum_ovf
+            info["total_utilization"] = f"{(100.0 * sum_dem / sum_cap):.2f}%" if sum_cap > 0 else None
+            info["aggregate_consistent"] = True
+        else:
+            info["aggregate_consistent"] = (
+                sum_cap == info["total_capacity"] and sum_dem == info["total_demand"]
+            )
 
     m_wl = re.search(r"Total wirelength:\s*([0-9.]+)\s*um", txt)
     if m_wl:
         info["total_wirelength_um"] = float(m_wl.group(1))
 
     return info
+
+
+def parse_gr_log(log_path):
+    if not os.path.isfile(log_path):
+        return parse_gr_log_text("")
+    return parse_gr_log_text(open(log_path, "r", encoding="utf-8", errors="replace").read())
 
 
 def heat_color(val, max_val):
@@ -207,13 +262,14 @@ def render_svg(die, grid, comps, pins, metrics, rstats, out_svg):
     closed = bool(metrics.get("timing_closed", False))
     wl = rstats.get("total_wirelength_um")
     wl_str = f"{wl:.1f} um" if wl is not None else "NA"
+    ovf_val = rstats.get("total_overflow")
     info = [
         ("Global Route Metrics", "#38bdf8", True),
         (f"Post-GR Closure: {'PASS' if closed else 'FAIL'}", "#22c55e" if closed else "#ef4444", True),
         (f"Setup Slack: {metrics.get('post_gr_setup_slack_ns', 'NA')} ns", "#e2e8f0", False),
         (f"Hold Slack : {metrics.get('post_gr_hold_slack_ns', 'NA')} ns", "#e2e8f0", False),
-        (f"Total Overflow: {rstats.get('total_overflow', 'NA')}", "#22c55e" if rstats.get("total_overflow", 0) == 0 else "#ef4444", False),
-        (f"Resource Util : {rstats.get('total_utilization', 'NA')}", "#e2e8f0", False),
+        (f"Total Overflow: {ovf_val if ovf_val is not None else 'NA'}", "#22c55e" if ovf_val == 0 else "#ef4444", False),
+        (f"Resource Util : {rstats.get('total_utilization') or 'NA'}", "#e2e8f0", False),
         (f"Est. Wirelen  : {wl_str}", "#e2e8f0", False),
         (f"Guide Nets    : {metrics.get('routed_guide_nets', 0)} / {metrics.get('total_nets', 0)}", "#e2e8f0", False),
         (f"Total Cells   : {metrics.get('total_instances', len(comps))}", "#e2e8f0", False),
@@ -246,11 +302,14 @@ def write_markdown(metrics, rstats, rect_cnt, out_md):
     closed = "PASS" if metrics.get("timing_closed") else "FAIL"
     wl = rstats.get("total_wirelength_um")
     wl_str = f"{wl:.2f} µm" if wl is not None else "NA"
+    hv_h = f"{rstats['horiz_capacity']} / {rstats['horiz_demand']}" if rstats.get("horiz_capacity") is not None else "N/A (aggregate-only table in OpenROAD log)"
+    hv_v = f"{rstats['vert_capacity']} / {rstats['vert_demand']}" if rstats.get("vert_capacity") is not None else "N/A (aggregate-only table in OpenROAD log)"
 
     layer_rows = []
     for lr in rstats.get("layers", []):
+        d_str = lr["direction"] if lr.get("direction") else "—"
         layer_rows.append(
-            f"| {lr['layer']} | {lr['direction']} | {lr['capacity']} | {lr['demand']} | {lr['utilization']} | {lr['overflow']} |"
+            f"| {lr['layer']} | {d_str} | {lr['capacity']} | {lr['demand']} | {lr['utilization']} | {lr['overflow']} |"
         )
     layer_tbl = "\n".join(layer_rows) if layer_rows else "| *(No per-layer GRT table parsed from log)* | — | — | — | — | — |"
 
@@ -265,10 +324,11 @@ def write_markdown(metrics, rstats, rect_cnt, out_md):
 | Post-GR Setup Slack | {metrics.get('post_gr_setup_slack_ns', 'NA')} ns (TNS: {metrics.get('post_gr_setup_tns_ns', 'NA')} ns) |
 | Post-GR Hold Slack | {metrics.get('post_gr_hold_slack_ns', 'NA')} ns (TNS: {metrics.get('post_gr_hold_tns_ns', 'NA')} ns) |
 | Post-GR Timing Closure | **`{closed}`** |
-| Horizontal Capacity / Demand | {rstats.get('horiz_capacity', 0)} / {rstats.get('horiz_demand', 0)} |
-| Vertical Capacity / Demand | {rstats.get('vert_capacity', 0)} / {rstats.get('vert_demand', 0)} |
-| Total Routing Resources / Demand | {rstats.get('total_capacity', 0)} / {rstats.get('total_demand', 0)} ({rstats.get('total_utilization', 'NA')}) |
-| Total Routing Overflow | **{rstats.get('total_overflow', 0)}** |
+| Horizontal Capacity / Demand | {hv_h} |
+| Vertical Capacity / Demand | {hv_v} |
+| Total Routing Resources / Demand | {rstats.get('total_capacity', 'NA')} / {rstats.get('total_demand', 'NA')} ({rstats.get('total_utilization') or 'NA'}) |
+| Total Routing Overflow | **{rstats.get('total_overflow', 'NA')}** |
+| Aggregate Table Consistency | {rstats.get('aggregate_consistent', False)} |
 | Estimated Signal Wirelength | {wl_str} |
 | Routed Guide Nets / Rectangles | {metrics.get('routed_guide_nets', 0)} / {metrics.get('total_nets', 0)} ({rect_cnt} guide rects) |
 | Standard Cells / Utilization | {metrics.get('total_instances', 0)} / {metrics.get('utilization_pct', 0):.2f}% |
@@ -312,7 +372,7 @@ def main():
 
     render_svg(die, grid, comps, pins, metrics, rstats, args.svg)
     write_markdown(metrics, rstats, rect_cnt, args.md)
-    print(f"Wrote SVG: {args.svg} ({rect_cnt} guide rects, overflow={rstats.get('total_overflow')})")
+    print(f"Wrote SVG: {args.svg} ({rect_cnt} guide rects, layers={len(rstats['layers'])}, overflow={rstats.get('total_overflow')})")
     return 0
 
 
