@@ -1,0 +1,223 @@
+name: MNX-8 SKY130 OpenRCX Parasitic Extraction (Phase 6.25)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clk_period_ns:
+        description: "Clock period in ns (default: 50.0 = 20 MHz)"
+        required: false
+        default: "50.0"
+      utilization_pct:
+        description: "Target core utilization percent (default: 60)"
+        required: false
+        default: "60"
+      gp_density:
+        description: "Global placement target density (default: 0.60)"
+        required: false
+        default: "0.60"
+      aspect_ratio:
+        description: "Core aspect ratio height/width (default: 1.0)"
+        required: false
+        default: "1.0"
+      core_margin_um:
+        description: "Die-to-core margin in um (default: 10.0)"
+        required: false
+        default: "10.0"
+
+jobs:
+  openroad-parasitic-extraction:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    env:
+      ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
+      SKY130_LIB_SHA256: "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+      RCX_RULES_SHA256: "d5bd9b1077ceac9929416abca272a6d52e51cd9a575453a31d129817bb286476"
+      OSS_CAD_TAG: "2026-12-28"
+      OSS_CAD_TGZ: "oss-cad-suite-linux-x64-20261228.tgz"
+      MNX8_CLK_PERIOD: ${{ github.event.inputs.clk_period_ns || '50.0' }}
+      MNX8_UTILIZATION: ${{ github.event.inputs.utilization_pct || '60' }}
+      MNX8_GP_DENSITY: ${{ github.event.inputs.gp_density || '0.60' }}
+      MNX8_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '1.0' }}
+      MNX8_CORE_MARGIN: ${{ github.event.inputs.core_margin_um || '10.0' }}
+      MNX8_EXPECTED_PINS: "45"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pinned OSS CAD Suite (Yosys)
+        id: cache-osscad
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oss-cad-suite
+          key: osscad-${{ runner.os }}-${{ env.OSS_CAD_TAG }}
+
+      - name: Install pinned OSS CAD Suite
+        if: steps.cache-osscad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_TAG}/${OSS_CAD_TGZ}" -o /tmp/osscad.tgz
+          tar -zxf /tmp/osscad.tgz -C /tmp
+          rm -f /tmp/osscad.tgz
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "/tmp/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          /tmp/oss-cad-suite/bin/yosys -V
+
+      - name: Download SKY130 HD Liberty, LEF, and OpenRCX Rules from pinned ORFS commit
+        run: |
+          mkdir -p asic/pdk
+          BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hd"
+          HS_BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hs"
+          curl -fsSL "${BASE}/lib/sky130_fd_sc_hd__tt_025C_1v80.lib" -o asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+          echo "${SKY130_LIB_SHA256}  asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib" | sha256sum -c -
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd.tlef" -o asic/pdk/sky130_fd_sc_hd.tlef
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd_merged.lef" -o asic/pdk/sky130_fd_sc_hd_merged.lef
+          curl -fsSL "${HS_BASE}/rcx_patterns.rules" -o asic/pdk/rcx_patterns.rules
+          echo "${RCX_RULES_SHA256}  asic/pdk/rcx_patterns.rules" | sha256sum -c -
+
+      - name: Install OpenROAD prebuilt binary (authenticated GitHub API)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates
+          RELEASES_JSON="/tmp/openroad_releases.json"
+          HTTP_CODE=$(curl -sSL --retry 3 --retry-all-errors \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o "${RELEASES_JSON}" \
+            -w "%{http_code}" \
+            "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=5")
+          if [ "${HTTP_CODE}" -ne 200 ] || [ ! -s "${RELEASES_JSON}" ]; then
+            echo "ERROR: GitHub API request for OpenROAD releases failed (HTTP ${HTTP_CODE})."
+            cat "${RELEASES_JSON}" || true
+            exit 1
+          fi
+          read -r VERSION DEB_URL < <(python3 - "${RELEASES_JSON}" <<'PY'
+          import json, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as fh:
+              rels = json.load(fh)
+          for rel in rels:
+              for asset in rel.get("assets", []):
+                  name = asset.get("name", "")
+                  if name.endswith("_amd64.deb"):
+                      print(rel["tag_name"], asset["browser_download_url"])
+                      sys.exit(0)
+          print("ERROR: No _amd64.deb asset found in latest OpenROAD releases.", file=sys.stderr)
+          sys.exit(1)
+          PY
+          )
+          rm -f "${RELEASES_JSON}"
+          echo "Downloading OpenROAD ${VERSION}: ${DEB_URL}"
+          curl -fSL --retry 3 --retry-all-errors "${DEB_URL}" -o /tmp/openroad.deb
+          sudo apt-get install -y /tmp/openroad.deb
+          rm -f /tmp/openroad.deb
+          openroad -version
+
+      - name: Regenerate Prerequisite Phases 6.18-6.24 Detailed-Routed ODB
+        run: |
+          mkdir -p asic/output/exp_ff_buffered asic/output/exp_ff_tree asic/reports/sta \
+                   asic/output/floorplan asic/reports/floorplan \
+                   asic/output/global_placement asic/reports/global_placement \
+                   asic/output/detailed_placement asic/reports/detailed_placement \
+                   asic/output/cts asic/reports/cts \
+                   asic/output/repair_timing asic/reports/repair_timing \
+                   asic/output/global_route asic/reports/global_route \
+                   asic/output/detailed_route asic/reports/detailed_route \
+                   asic/output/parasitic_extraction asic/reports/parasitic_extraction
+          yosys -s asic/exp_ff_buffered_sky130.ys -l asic/reports/sta/exp_ff_buffered.log
+          python3 asic/insert_ff_buffer_tree.py
+          python3 asic/validate_sdc.py
+          openroad -exit asic/floorplan_sky130.tcl | tee asic/reports/floorplan/openroad_floorplan.log
+          openroad -exit asic/global_placement_sky130.tcl | tee asic/reports/global_placement/openroad_global_placement.log
+          openroad -exit asic/detailed_placement_sky130.tcl | tee asic/reports/detailed_placement/openroad_detailed_placement.log
+          openroad -exit asic/cts_sky130.tcl | tee asic/reports/cts/openroad_cts.log
+          openroad -exit asic/repair_timing_sky130.tcl | tee asic/reports/repair_timing/openroad_repair_timing.log
+          openroad -exit asic/global_route_sky130.tcl | tee asic/reports/global_route/openroad_global_route.log
+          openroad -exit asic/detailed_route_sky130.tcl 2>&1 | tee asic/reports/detailed_route/openroad_detailed_route.log
+          test -s asic/output/detailed_route/mnx8_detailed_route.odb
+
+      - name: Run OpenRCX Parasitic Extraction (Phase 6.25)
+        id: extract
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          set +e
+          openroad -exit asic/extract_parasitics_sky130.tcl 2>&1 | tee asic/reports/parasitic_extraction/openroad_extract_parasitics.log
+          rc=$?
+          echo "exit_code=${rc}" >> "$GITHUB_OUTPUT"
+          exit "${rc}"
+
+      - name: Parse SPEF Statistics and Print Summary
+        if: always()
+        run: |
+          if [ "${{ steps.extract.outcome }}" != "success" ]; then
+            echo "=== FULL OPENRCX EXTRACTION LOG (EXIT CODE: ${{ steps.extract.outputs.exit_code }}) ==="
+            cat asic/reports/parasitic_extraction/openroad_extract_parasitics.log || true
+          fi
+          if [ -s asic/output/parasitic_extraction/mnx8_post_route.spef ]; then
+            python3 asic/parse_spef.py
+          fi
+          cat asic/reports/parasitic_extraction/rcx_summary.rpt || true
+          cat asic/reports/parasitic_extraction/rcx_report.md || true
+
+      - name: Upload Parasitic Extraction Artifacts (7-day retention)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnx8-sky130-openroad-parasitic-extraction
+          retention-days: 7
+          path: |
+            asic/output/parasitic_extraction/mnx8_post_route.spef
+            asic/output/parasitic_extraction/mnx8_extracted.odb
+            asic/reports/parasitic_extraction/rcx_summary.rpt
+            asic/reports/parasitic_extraction/rcx_metrics.json
+            asic/reports/parasitic_extraction/rcx_spef_stats.json
+            asic/reports/parasitic_extraction/rcx_report.md
+            asic/reports/parasitic_extraction/openroad_extract_parasitics.log
+
+      - name: Validate SPEF Structure and Net Coverage
+        run: |
+          if [ "${{ steps.extract.outcome }}" != "success" ]; then
+            rc="${{ steps.extract.outputs.exit_code }}"
+            echo "ERROR: OpenRCX extraction failed (exit code: ${rc:-1})."
+            exit "${rc:-1}"
+          fi
+          for f in \
+            asic/output/parasitic_extraction/mnx8_post_route.spef \
+            asic/output/parasitic_extraction/mnx8_extracted.odb \
+            asic/reports/parasitic_extraction/rcx_summary.rpt \
+            asic/reports/parasitic_extraction/rcx_metrics.json \
+            asic/reports/parasitic_extraction/rcx_spef_stats.json \
+            asic/reports/parasitic_extraction/rcx_report.md \
+            asic/reports/parasitic_extraction/openroad_extract_parasitics.log; do
+            if [ ! -s "$f" ]; then
+              echo "ERROR: Missing or empty required Phase 6.25 output: $f"
+              exit 1
+            fi
+          done
+          python3 - <<'PY'
+          import json, sys
+
+          s = json.load(open("asic/reports/parasitic_extraction/rcx_spef_stats.json", "r", encoding="utf-8"))
+          if not s.get("valid_header"):
+              print(f"ERROR: Invalid SPEF structure: {s}", file=sys.stderr)
+              sys.exit(1)
+          if s.get("d_net_count", 0) <= 0 or s.get("total_design_nets", 0) <= 0:
+              print(f"ERROR: Zero extracted or design nets: {s}", file=sys.stderr)
+              sys.exit(1)
+          if s.get("res_element_count", 0) <= 0 or s.get("cap_element_count", 0) <= 0:
+              print(f"ERROR: Missing RC elements in SPEF: {s}", file=sys.stderr)
+              sys.exit(1)
+          print(f"VALIDATED: SPEF valid ({s['d_net_count']}/{s['total_design_nets']} nets, {s['net_coverage_pct']}%, {s['spef_bytes']} bytes).")
+          PY
