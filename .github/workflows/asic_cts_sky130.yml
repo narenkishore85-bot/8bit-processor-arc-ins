@@ -27,6 +27,8 @@ on:
 jobs:
   openroad-cts:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
 
     env:
       ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
@@ -78,15 +80,42 @@ jobs:
           curl -fsSL "${BASE}/lef/sky130_fd_sc_hd_merged.lef" -o asic/pdk/sky130_fd_sc_hd_merged.lef
 
       - name: Install OpenROAD prebuilt binary (free, Ubuntu 24.04)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y curl ca-certificates
-          VERSION=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=5" \
-            | python3 -c "import sys,json; rels=json.load(sys.stdin); print(next(r['tag_name'] for r in rels if any(a['name'].endswith('_amd64.deb') for a in r.get('assets',[]))))")
-          DEB_URL=$(curl -fsSL "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases/tags/${VERSION}" \
-            | python3 -c "import sys,json; rel=json.load(sys.stdin); print(next(a['browser_download_url'] for a in rel['assets'] if a['name'].endswith('_amd64.deb')))")
+          RELEASES_JSON="/tmp/openroad_releases.json"
+          HTTP_CODE=$(curl -sSL --retry 3 --retry-all-errors \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o "${RELEASES_JSON}" \
+            -w "%{http_code}" \
+            "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=5")
+          if [ "${HTTP_CODE}" -ne 200 ] || [ ! -s "${RELEASES_JSON}" ]; then
+            echo "ERROR: GitHub API request for OpenROAD releases failed (HTTP ${HTTP_CODE})."
+            cat "${RELEASES_JSON}" || true
+            exit 1
+          fi
+          read -r VERSION DEB_URL < <(python3 - "${RELEASES_JSON}" <<'PY'
+          import json, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as fh:
+              rels = json.load(fh)
+          for rel in rels:
+              for asset in rel.get("assets", []):
+                  name = asset.get("name", "")
+                  if name.endswith("_amd64.deb"):
+                      print(rel["tag_name"], asset["browser_download_url"])
+                      sys.exit(0)
+          print("ERROR: No _amd64.deb asset found in latest OpenROAD releases.", file=sys.stderr)
+          sys.exit(1)
+          PY
+          )
+          rm -f "${RELEASES_JSON}"
           echo "Downloading OpenROAD ${VERSION}: ${DEB_URL}"
-          curl -fSL "${DEB_URL}" -o /tmp/openroad.deb
+          curl -fSL --retry 3 --retry-all-errors "${DEB_URL}" -o /tmp/openroad.deb
           sudo apt-get install -y /tmp/openroad.deb
           rm -f /tmp/openroad.deb
           openroad -version
