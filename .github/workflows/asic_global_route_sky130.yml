@@ -154,6 +154,7 @@ jobs:
           fi
           cat asic/reports/global_route/gr_summary.rpt || true
           cat asic/reports/global_route/gr_congestion.rpt || true
+          cat asic/reports/global_route/gr_report.md || true
           cat asic/reports/global_route/gr_post_wns_tns.rpt || true
 
       - name: Upload Global Routing Artifacts (7-day retention)
@@ -183,16 +184,51 @@ jobs:
             asic/output/global_route/mnx8_global_route.odb \
             asic/output/global_route/mnx8_global_route.def \
             asic/output/global_route/mnx8_route.guide \
-            asic/reports/global_route/gr_congestion.rpt \
             asic/reports/global_route/gr_post_wns_tns.rpt \
             asic/reports/global_route/gr_post_setup.rpt \
             asic/reports/global_route/gr_post_hold.rpt \
             asic/reports/global_route/gr_summary.rpt \
             asic/reports/global_route/gr_metrics.json \
             asic/reports/global_route/gr_routing_stats.json \
-            asic/reports/global_route/mnx8_global_route.svg; do
+            asic/reports/global_route/gr_report.md \
+            asic/reports/global_route/mnx8_global_route.svg \
+            asic/reports/global_route/openroad_global_route.log; do
             if [ ! -s "$f" ]; then
               echo "ERROR: Missing or empty required Phase 6.23 output: $f"
               exit 1
             fi
           done
+          python3 - <<'PY'
+          import json, os, sys
+
+          stats_path = "asic/reports/global_route/gr_routing_stats.json"
+          md_path = "asic/reports/global_route/gr_report.md"
+          cong_path = "asic/reports/global_route/gr_congestion.rpt"
+
+          stats = json.load(open(stats_path, "r", encoding="utf-8"))
+          layers = stats.get("layers", [])
+          tot_cap = stats.get("total_capacity", 0)
+          tot_dem = stats.get("total_demand", 0)
+          tot_ovf = stats.get("total_overflow", None)
+          wl = stats.get("total_wirelength_um", None)
+          rects = stats.get("guide_rect_count", 0)
+
+          if not layers or tot_cap <= 0 or tot_dem <= 0 or tot_ovf is None or wl is None or wl <= 0 or rects <= 0:
+              print(f"ERROR: Invalid or incomplete OpenROAD routing stats: {stats}", file=sys.stderr)
+              sys.exit(1)
+
+          md_txt = open(md_path, "r", encoding="utf-8").read()
+          if "Total Routing Overflow" not in md_txt or "Per-Layer Routing Resource Table" not in md_txt:
+              print("ERROR: gr_report.md missing required congestion summary sections.", file=sys.stderr)
+              sys.exit(1)
+
+          cong_size = os.path.getsize(cong_path) if os.path.isfile(cong_path) else 0
+          any_layer_ovf = any(lr.get("overflow", 0) > 0 for lr in layers)
+          if cong_size == 0:
+              if tot_ovf != 0 or any_layer_ovf:
+                  print(f"ERROR: Overflow detected (total_overflow={tot_ovf}) but {cong_path} is missing/empty.", file=sys.stderr)
+                  sys.exit(1)
+              print(f"VALIDATED: 0-byte {cong_path} accepted (confirmed total_overflow=0 across {len(layers)} layer entries, wirelength={wl} um).")
+          else:
+              print(f"VALIDATED: {cong_path} present ({cong_size} bytes), total_overflow={tot_ovf}, wirelength={wl} um.")
+          PY

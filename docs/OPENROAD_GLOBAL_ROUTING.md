@@ -10,7 +10,7 @@
 
 1. **Database & Constraints:** Loads `sky130_fd_sc_hd__tt_025C_1v80.lib`, `asic/output/repair_timing/mnx8_post_cts_repaired.odb` (which carries the embedded SKY130 tech/cell LEF), and unmodified `asic/constraints/mnx8_sky130.sdc` (`50.0 ns` / `20 MHz`), then restores `set_propagated_clock [all_clocks]` and `set_wire_rc` (`met2` signal, `met3` clock).
 2. **Routing Layer Configuration:** Configures `set_routing_layers -signal met1-met5 -clock met3-met5` and per-layer global routing adjustments (`met1` `0.50`, `met2` `0.30`, `met3` `0.25`, `met4`/`met5` `0.20`).
-3. **Global Routing & Parasitics:** Executes `global_route -guide_file asic/output/global_route/mnx8_route.guide -congestion_report_file asic/reports/global_route/gr_congestion.rpt -verbose`, followed by `estimate_parasitics -global_routing`.
+3. **Global Routing & Parasitics:** Executes `global_route -guide_file asic/output/global_route/mnx8_route.guide -congestion_report_file asic/reports/global_route/gr_congestion.rpt -verbose`, followed by `estimate_parasitics -global_routing`. (Note: OpenROAD `-congestion_report_file` emits GCell markers only when congestion exists; the CI validation step accepts an empty `gr_congestion.rpt` **only** when `gr_routing_stats.json` confirms `total_overflow == 0` across all routing layers.)
 4. **Post-GR Reporting & Export:** Exports `mnx8_global_route.odb`, `mnx8_global_route.def`, `gr_post_wns_tns.rpt`, `gr_post_setup.rpt`, `gr_post_hold.rpt`, `gr_post_drv.rpt`, `gr_skew_latency.rpt`, `gr_summary.rpt`, `gr_metrics.json`, `gr_routing_stats.json`, `gr_report.md`, and `mnx8_global_route.svg` (guide-density congestion heatmap).
 
 ---
