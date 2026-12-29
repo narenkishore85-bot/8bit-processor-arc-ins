@@ -1,0 +1,173 @@
+name: MNX-8 SKY130 OpenROAD Post-CTS Timing Repair (Phase 6.22)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clk_period_ns:
+        description: "Clock period in ns (default: 50.0 = 20 MHz)"
+        required: false
+        default: "50.0"
+      utilization_pct:
+        description: "Target core utilization percent (default: 60)"
+        required: false
+        default: "60"
+      gp_density:
+        description: "Global placement target density (default: 0.60)"
+        required: false
+        default: "0.60"
+      aspect_ratio:
+        description: "Core aspect ratio height/width (default: 1.0)"
+        required: false
+        default: "1.0"
+      core_margin_um:
+        description: "Die-to-core margin in um (default: 10.0)"
+        required: false
+        default: "10.0"
+
+jobs:
+  openroad-repair-timing:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    env:
+      ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
+      SKY130_LIB_SHA256: "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+      OSS_CAD_TAG: "2026-12-28"
+      OSS_CAD_TGZ: "oss-cad-suite-linux-x64-20261228.tgz"
+      MNX8_CLK_PERIOD: ${{ github.event.inputs.clk_period_ns || '50.0' }}
+      MNX8_UTILIZATION: ${{ github.event.inputs.utilization_pct || '60' }}
+      MNX8_GP_DENSITY: ${{ github.event.inputs.gp_density || '0.60' }}
+      MNX8_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '1.0' }}
+      MNX8_CORE_MARGIN: ${{ github.event.inputs.core_margin_um || '10.0' }}
+      MNX8_EXPECTED_PINS: "45"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pinned OSS CAD Suite (Yosys)
+        id: cache-osscad
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oss-cad-suite
+          key: osscad-${{ runner.os }}-${{ env.OSS_CAD_TAG }}
+
+      - name: Install pinned OSS CAD Suite
+        if: steps.cache-osscad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_TAG}/${OSS_CAD_TGZ}" -o /tmp/osscad.tgz
+          tar -zxf /tmp/osscad.tgz -C /tmp
+          rm -f /tmp/osscad.tgz
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "/tmp/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          /tmp/oss-cad-suite/bin/yosys -V
+
+      - name: Download SKY130 HD Liberty and LEF files from pinned ORFS commit
+        run: |
+          mkdir -p asic/pdk
+          BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hd"
+          curl -fsSL "${BASE}/lib/sky130_fd_sc_hd__tt_025C_1v80.lib" -o asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+          echo "${SKY130_LIB_SHA256}  asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib" | sha256sum -c -
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd.tlef" -o asic/pdk/sky130_fd_sc_hd.tlef
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd_merged.lef" -o asic/pdk/sky130_fd_sc_hd_merged.lef
+
+      - name: Install OpenROAD prebuilt binary (authenticated GitHub API)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates
+          RELEASES_JSON="/tmp/openroad_releases.json"
+          HTTP_CODE=$(curl -sSL --retry 3 --retry-all-errors \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o "${RELEASES_JSON}" \
+            -w "%{http_code}" \
+            "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=5")
+          if [ "${HTTP_CODE}" -ne 200 ] || [ ! -s "${RELEASES_JSON}" ]; then
+            echo "ERROR: GitHub API request for OpenROAD releases failed (HTTP ${HTTP_CODE})."
+            cat "${RELEASES_JSON}" || true
+            exit 1
+          fi
+          read -r VERSION DEB_URL < <(python3 - "${RELEASES_JSON}" <<'PY'
+          import json, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as fh:
+              rels = json.load(fh)
+          for rel in rels:
+              for asset in rel.get("assets", []):
+                  name = asset.get("name", "")
+                  if name.endswith("_amd64.deb"):
+                      print(rel["tag_name"], asset["browser_download_url"])
+                      sys.exit(0)
+          print("ERROR: No _amd64.deb asset found in latest OpenROAD releases.", file=sys.stderr)
+          sys.exit(1)
+          PY
+          )
+          rm -f "${RELEASES_JSON}"
+          echo "Downloading OpenROAD ${VERSION}: ${DEB_URL}"
+          curl -fSL --retry 3 --retry-all-errors "${DEB_URL}" -o /tmp/openroad.deb
+          sudo apt-get install -y /tmp/openroad.deb
+          rm -f /tmp/openroad.deb
+          openroad -version
+
+      - name: Regenerate Netlist, Floorplan, GP, DP, and Phase 6.21 CTS Baseline
+        run: |
+          mkdir -p asic/output/exp_ff_buffered asic/output/exp_ff_tree asic/reports/sta asic/output/floorplan asic/reports/floorplan asic/output/global_placement asic/reports/global_placement asic/output/detailed_placement asic/reports/detailed_placement asic/output/cts asic/reports/cts asic/output/repair_timing asic/reports/repair_timing
+          yosys -s asic/exp_ff_buffered_sky130.ys -l asic/reports/sta/exp_ff_buffered.log
+          python3 asic/insert_ff_buffer_tree.py
+          python3 asic/validate_sdc.py
+          openroad -exit asic/floorplan_sky130.tcl | tee asic/reports/floorplan/openroad_floorplan.log
+          openroad -exit asic/global_placement_sky130.tcl | tee asic/reports/global_placement/openroad_global_placement.log
+          openroad -exit asic/detailed_placement_sky130.tcl | tee asic/reports/detailed_placement/openroad_detailed_placement.log
+          openroad -exit asic/cts_sky130.tcl | tee asic/reports/cts/openroad_cts.log
+
+      - name: Run OpenROAD Post-CTS Timing Repair (NO routing)
+        id: repair
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          openroad -exit asic/repair_timing_sky130.tcl | tee asic/reports/repair_timing/openroad_repair_timing.log
+
+      - name: Generate Visualization and Print Pre/Post Summary
+        if: always()
+        run: |
+          if [ -f asic/output/repair_timing/mnx8_post_cts_repaired.def ]; then
+            python3 asic/plot_repair_timing.py
+          fi
+          cat asic/reports/repair_timing/rt_summary.rpt || true
+          cat asic/reports/repair_timing/rt_legality.rpt || true
+          echo "--- Pre-Repair Reset Hold Path ---"
+          head -n 35 asic/reports/repair_timing/rt_pre_reset_hold.rpt || true
+          echo "--- Post-Repair Reset Hold Path ---"
+          head -n 35 asic/reports/repair_timing/rt_post_reset_hold.rpt || true
+
+      - name: Upload Post-CTS Timing Repair Artifacts (7-day retention)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnx8-sky130-openroad-repair-timing
+          retention-days: 7
+          path: |
+            asic/output/repair_timing/mnx8_post_cts_repaired.odb
+            asic/output/repair_timing/mnx8_post_cts_repaired.def
+            asic/reports/repair_timing/rt_*.rpt
+            asic/reports/repair_timing/rt_metrics.json
+            asic/reports/repair_timing/rt_report.md
+            asic/reports/repair_timing/mnx8_post_cts_repaired.svg
+            asic/reports/repair_timing/openroad_repair_timing.log
+
+      - name: Fail workflow if timing repair failed or violations remain
+        if: steps.repair.outcome != 'success'
+        run: |
+          echo "ERROR: Post-CTS timing repair did not achieve clean exit (residual timing violation or tool error)."
+          exit 1
