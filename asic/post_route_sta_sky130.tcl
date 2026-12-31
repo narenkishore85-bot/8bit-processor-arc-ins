@@ -31,9 +31,10 @@ proc safe_sta_int {cmd_str} {
     return $val
 }
 
-set routed_v    [env_or_default MNX8_ROUTED_V    "asic/output/post_route_sta/mnx8_post_route.v"]
-set spef_path   [env_or_default MNX8_SPEF        "asic/output/parasitic_extraction/mnx8_post_route.spef"]
-set lib_path    [env_or_default MNX8_LIB         "asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib"]
+set extracted_odb [env_or_default MNX8_EXTRACTED_ODB "asic/output/parasitic_extraction/mnx8_extracted.odb"]
+set spef_path     [env_or_default MNX8_SPEF          "asic/output/parasitic_extraction/mnx8_post_route.spef"]
+set lib_path      [env_or_default MNX8_LIB           "asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib"]
+set sdc_path      [env_or_default MNX8_SDC           "asic/constraints/mnx8_sky130.sdc"]
 set sdc_path    [env_or_default MNX8_SDC         "asic/constraints/mnx8_sky130.sdc"]
 set clk_period  [env_or_default MNX8_CLK_PERIOD  "50.0"]
 set clk_port    [env_or_default MNX8_CLK_PORT    "clk"]
@@ -43,7 +44,7 @@ set top_module  [env_or_default MNX8_TOP         "processor_top"]
 file mkdir $rpt_dir
 
 foreach {label fpath} [list \
-    "Routed Netlist" $routed_v \
+    "Extracted ODB"  $extracted_odb \
     "SPEF"           $spef_path \
     "Liberty"        $lib_path \
     "SDC"            $sdc_path] {
@@ -54,19 +55,15 @@ foreach {label fpath} [list \
 }
 
 puts "=== MNX-8 SKY130 Post-Route STA (Phase 6.26) ==="
-puts "Routed Netlist : $routed_v"
+puts "Extracted ODB  : $extracted_odb (with embedded SKY130 tech/cell LEF)"
 puts "SPEF           : $spef_path"
 puts "Liberty        : $lib_path"
 puts "SDC            : $sdc_path (unmodified, $clk_period ns)"
 
-# 1. Read Liberty, routed Verilog, link design, apply unmodified SDC
+# 1. Read Liberty and Phase 6.25 Extracted ODB (embeds tech LEF, cell LEF, and routed design)
 read_liberty $lib_path
-if {[catch {read_verilog $routed_v} rv_err]} {
-    puts "ERROR: read_verilog failed: $rv_err"
-    exit 1
-}
-if {[catch {link_design $top_module} ld_err]} {
-    puts "ERROR: link_design $top_module failed: $ld_err"
+if {[catch {read_db $extracted_odb} db_err]} {
+    puts "ERROR: read_db $extracted_odb failed: $db_err"
     exit 1
 }
 
@@ -136,7 +133,7 @@ set fp_sum [open [file join $rpt_dir "pr_sta_summary.rpt"] w]
 puts $fp_sum "======================================================================"
 puts $fp_sum "MNX-8 SKY130 HD — Post-Route STA Summary (Phase 6.26)"
 puts $fp_sum "======================================================================"
-puts $fp_sum "Routed Netlist         : $routed_v"
+puts $fp_sum "Extracted ODB          : $extracted_odb"
 puts $fp_sum "SPEF                   : $spef_path"
 puts $fp_sum "Corner / Liberty       : tt_025C_1v80 (single-corner)"
 puts $fp_sum [format "Clock Target           : %s / %.2f ns (%.2f MHz)" $clk_port $clk_period [expr {1000.0 / $clk_period}]]
