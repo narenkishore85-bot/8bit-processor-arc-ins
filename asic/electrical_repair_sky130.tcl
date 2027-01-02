@@ -192,7 +192,19 @@ if {[catch {check_placement -verbose} cp_err]} {
     exit 1
 }
 
-# 4. Re-route modified nets & check router DRC
+# 4. Clear stale pre-repair routes on non-special nets, run pin_access, and re-route
+set cleared_wires 0
+foreach net [$block getNets] {
+    if {[$net isSpecial]} { continue }
+    set w [$net getWire]
+    if {$w ne "NULL" && $w ne ""} {
+        odb::dbWire_destroy $w
+        incr cleared_wires
+    }
+    catch {$net clearGuides}
+}
+puts "Cleared $cleared_wires stale pre-repair net wires before re-routing."
+
 if {[catch {set_routing_layers -signal met1-met5 -clock met3-met5} err]} {
     puts "ERROR: set_routing_layers failed: $err"
     exit 1
@@ -205,6 +217,11 @@ set guide_file [file join $out_dir "mnx8_repaired.guide"]
 set cong_rpt   [file join $rpt_dir "er_gr_congestion.rpt"]
 if {[catch {global_route -guide_file $guide_file -congestion_report_file $cong_rpt -verbose} gr_err]} {
     puts "ERROR: global_route failed: $gr_err"
+    exit 1
+}
+
+if {[catch {pin_access} pa_err]} {
+    puts "ERROR: pin_access failed: $pa_err"
     exit 1
 }
 
