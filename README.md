@@ -239,6 +239,7 @@ Waveforms are exported to `output/processor_full_tb.vcd` and `output/demo_progra
 - [OpenROAD Detailed Routing (`docs/OPENROAD_DETAILED_ROUTING.md`)](docs/OPENROAD_DETAILED_ROUTING.md)
 - [OpenROAD OpenRCX Parasitic Extraction (`docs/OPENROAD_PARASITIC_EXTRACTION.md`)](docs/OPENROAD_PARASITIC_EXTRACTION.md)
 - [OpenROAD Post-Route STA (`docs/OPENROAD_POST_ROUTE_STA.md`)](docs/OPENROAD_POST_ROUTE_STA.md)
+- [OpenROAD Post-Route Electrical Repair (`docs/OPENROAD_ELECTRICAL_REPAIR.md`)](docs/OPENROAD_ELECTRICAL_REPAIR.md)
 - [FPGA Preparation Guide (`docs/fpga.md`)](docs/fpga.md)
 
 ---
