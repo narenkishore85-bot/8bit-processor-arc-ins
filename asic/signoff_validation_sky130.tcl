@@ -131,10 +131,20 @@ puts "Corners       : tt (25C 1.80V), ff (-40C 1.95V), ss (-40C 1.40V)"
 puts "SDC           : $sdc_path (unmodified, $clk_period ns)"
 
 # 1. Multi-corner Liberty + OpenDB + SDC + SPEF initialization
-define_corners tt ff ss
-read_liberty -corner tt $lib_tt
-read_liberty -corner ff $lib_ff
-read_liberty -corner ss $lib_ss
+# OpenROAD 27Q1+ uses define_scene/-scene; older versions use define_corners/-corner
+set use_scenes [expr {[info commands define_scene] ne ""}]
+if {$use_scenes} {
+    set corner_opt "-scene"
+    define_scene tt -liberty $lib_tt
+    define_scene ff -liberty $lib_ff
+    define_scene ss -liberty $lib_ss
+} else {
+    set corner_opt "-corner"
+    define_corners tt ff ss
+    read_liberty -corner tt $lib_tt
+    read_liberty -corner ff $lib_ff
+    read_liberty -corner ss $lib_ss
+}
 
 if {[catch {read_db $in_odb} db_err]} {
     puts "ERROR: read_db $in_odb failed: $db_err"
@@ -145,8 +155,8 @@ read_sdc $sdc_path
 set_propagated_clock [all_clocks]
 
 foreach c {tt ff ss} {
-    if {[catch {read_spef -corner $c $in_spef} sp_err]} {
-        puts "ERROR: read_spef -corner $c failed: $sp_err"
+    if {[catch {read_spef $corner_opt $c $in_spef} sp_err]} {
+        puts "ERROR: read_spef $corner_opt $c failed: $sp_err"
         exit 1
     }
 }
@@ -157,8 +167,8 @@ set dbu   [expr {double([$block getDbUnitsPerMicron])}]
 
 # 2. Pre-repair multi-corner STA snapshot
 foreach c {tt ff ss} {
-    report_checks -corner $c -path_delay max -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_pre_setup_${c}.rpt"]
-    report_checks -corner $c -path_delay min -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_pre_hold_${c}.rpt"]
+    report_checks $corner_opt $c -path_delay max -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_pre_setup_${c}.rpt"]
+    report_checks $corner_opt $c -path_delay min -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_pre_hold_${c}.rpt"]
 }
 
 set pre_setup_worst [sta::worst_slack -max]
@@ -242,8 +252,8 @@ if {$pre_setup_worst < 0.0 || $pre_hold_worst < 0.050} {
         exit 1
     }
     foreach c {tt ff ss} {
-        if {[catch {read_spef -corner $c $final_spef} sp2_err]} {
-            puts "ERROR: Post-repair read_spef -corner $c failed: $sp2_err"
+        if {[catch {read_spef $corner_opt $c $final_spef} sp2_err]} {
+            puts "ERROR: Post-repair read_spef $corner_opt $c failed: $sp2_err"
             exit 1
         }
     }
@@ -266,8 +276,8 @@ write_verilog $final_v
 
 # 5. Final Multi-Corner STA, DRV, Skew, SPEF Annotation, and Power Reports
 foreach c {tt ff ss} {
-    report_checks -corner $c -path_delay max -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_setup_${c}.rpt"]
-    report_checks -corner $c -path_delay min -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_hold_${c}.rpt"]
+    report_checks $corner_opt $c -path_delay max -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_setup_${c}.rpt"]
+    report_checks $corner_opt $c -path_delay min -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "signoff_hold_${c}.rpt"]
 }
 
 report_wns >  [file join $rpt_dir "signoff_wns_tns.rpt"]
@@ -284,9 +294,9 @@ catch {report_clock_skew -clock $clk_port -hold  >> [file join $rpt_dir "signoff
 
 # Vectorless power estimate at 20 MHz (50 ns) with 0.1 default input switching activity
 set_power_activity -input -activity 0.1
-report_power -corner tt > [file join $rpt_dir "signoff_power_tt.rpt"]
-catch {report_power -corner ff > [file join $rpt_dir "signoff_power_ff.rpt"]}
-catch {report_power -corner ss > [file join $rpt_dir "signoff_power_ss.rpt"]}
+report_power $corner_opt tt > [file join $rpt_dir "signoff_power_tt.rpt"]
+catch {report_power $corner_opt ff > [file join $rpt_dir "signoff_power_ff.rpt"]}
+catch {report_power $corner_opt ss > [file join $rpt_dir "signoff_power_ss.rpt"]}
 
 # 6. Collect final metrics JSON
 lassign [collect_signoff_stats $block $dbu] total_insts placed_insts unplaced_insts std_area core_area die_area util \
