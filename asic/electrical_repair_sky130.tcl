@@ -175,8 +175,8 @@ dump_violating_net_details $block [file join $rpt_dir "er_violating_nets.rpt"]
 if {[catch {set_wire_rc -signal -layer met2} err]} { puts "ERROR: set_wire_rc signal: $err"; exit 1 }
 if {[catch {set_wire_rc -clock -layer met3} err]}  { puts "ERROR: set_wire_rc clock: $err"; exit 1 }
 
-if {[catch {repair_design -slew_margin 10 -cap_margin 10} rd_err]} {
-    puts "WARN: repair_design with margins failed ($rd_err), retrying default repair_design..."
+if {[catch {repair_design -slew_margin 30 -cap_margin 30} rd_err]} {
+    puts "WARN: repair_design with 30% margins failed ($rd_err), retrying default repair_design..."
     if {[catch {repair_design} rd_err2]} {
         puts "ERROR: repair_design failed: $rd_err2"
         exit 1
@@ -192,18 +192,23 @@ if {[catch {check_placement -verbose} cp_err]} {
     exit 1
 }
 
-# 4. Clear stale pre-repair routes on non-special nets, run pin_access, and re-route
-set cleared_wires 0
-foreach net [$block getNets] {
-    if {[$net isSpecial]} { continue }
-    set w [$net getWire]
-    if {$w ne "NULL" && $w ne ""} {
-        odb::dbWire_destroy $w
-        incr cleared_wires
+# 4. Clear stale pre-repair routes, run global_route + GR-parasitic repair_design pass, then detailed_route
+proc clear_signal_routes {block} {
+    set cleared 0
+    foreach net [$block getNets] {
+        if {[$net isSpecial]} { continue }
+        set w [$net getWire]
+        if {$w ne "NULL" && $w ne ""} {
+            odb::dbWire_destroy $w
+            incr cleared
+        }
+        catch {$net clearGuides}
     }
-    catch {$net clearGuides}
+    return $cleared
 }
-puts "Cleared $cleared_wires stale pre-repair net wires before re-routing."
+
+set cleared_wires [clear_signal_routes $block]
+puts "Cleared $cleared_wires stale pre-repair net wires before global routing."
 
 if {[catch {set_routing_layers -signal met1-met5 -clock met3-met5} err]} {
     puts "ERROR: set_routing_layers failed: $err"
@@ -216,8 +221,29 @@ foreach {layer adj} {met1 0.50 met2 0.30 met3 0.25 met4 0.20 met5 0.20} {
 set guide_file [file join $out_dir "mnx8_repaired.guide"]
 set cong_rpt   [file join $rpt_dir "er_gr_congestion.rpt"]
 if {[catch {global_route -guide_file $guide_file -congestion_report_file $cong_rpt -verbose} gr_err]} {
-    puts "ERROR: global_route failed: $gr_err"
+    puts "ERROR: global_route (pass 1) failed: $gr_err"
     exit 1
+}
+
+if {[catch {estimate_parasitics -global_routing} ep_err]} {
+    puts "WARN: estimate_parasitics -global_routing failed ($ep_err), skipping GR repair pass"
+} else {
+    if {[catch {repair_design -slew_margin 25 -cap_margin 25} rd2_err]} {
+        puts "WARN: post-GR repair_design failed: $rd2_err"
+    }
+    if {[catch {detailed_placement} dp2_err]} {
+        puts "ERROR: detailed_placement (pass 2) failed: $dp2_err"
+        exit 1
+    }
+    if {[catch {check_placement -verbose} cp2_err]} {
+        puts "ERROR: check_placement -verbose (pass 2) failed: $cp2_err"
+        exit 1
+    }
+    clear_signal_routes $block
+    if {[catch {global_route -guide_file $guide_file -congestion_report_file $cong_rpt -verbose} gr2_err]} {
+        puts "ERROR: global_route (pass 2) failed: $gr2_err"
+        exit 1
+    }
 }
 
 if {[catch {pin_access} pa_err]} {
