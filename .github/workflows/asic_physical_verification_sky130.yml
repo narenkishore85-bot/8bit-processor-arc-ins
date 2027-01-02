@@ -1,0 +1,265 @@
+name: MNX-8 SKY130 HD Physical Verification - DRC & LVS (Phase 6.30)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clk_period_ns:
+        description: "Clock period in ns (default: 50.0 = 20 MHz)"
+        required: false
+        default: "50.0"
+      utilization_pct:
+        description: "Target core utilization percent (default: 60)"
+        required: false
+        default: "60"
+      gp_density:
+        description: "Global placement target density (default: 0.60)"
+        required: false
+        default: "0.60"
+      aspect_ratio:
+        description: "Core aspect ratio height/width (default: 1.0)"
+        required: false
+        default: "1.0"
+      core_margin_um:
+        description: "Die-to-core margin in um (default: 10.0)"
+        required: false
+        default: "10.0"
+
+jobs:
+  drc-and-lvs:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    env:
+      ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
+      OPENROAD_CORNER_COMMIT: "d50f71773edd04f2557eec5c9efc3530b773c32c"
+      OPEN_PDKS_COMMIT: "fa87f8f4bbcc7255b6f0c0fb506960f531ae2392"
+      SKY130_LIB_SHA256: "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+      RCX_RULES_SHA256: "d5bd9b1077ceac9929416abca272a6d52e51cd9a575453a31d129817bb286476"
+      OSS_CAD_TAG: "2026-12-28"
+      OSS_CAD_TGZ: "oss-cad-suite-linux-x64-20261228.tgz"
+      PDK_ROOT: "/tmp/volare_pdk"
+      MNX8_CLK_PERIOD: ${{ github.event.inputs.clk_period_ns || '50.0' }}
+      MNX8_UTILIZATION: ${{ github.event.inputs.utilization_pct || '60' }}
+      MNX8_GP_DENSITY: ${{ github.event.inputs.gp_density || '0.60' }}
+      MNX8_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '1.0' }}
+      MNX8_CORE_MARGIN: ${{ github.event.inputs.core_margin_um || '10.0' }}
+      MNX8_EXPECTED_PINS: "45"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pinned OSS CAD Suite (Yosys)
+        id: cache-osscad
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oss-cad-suite
+          key: osscad-${{ runner.os }}-${{ env.OSS_CAD_TAG }}
+
+      - name: Install pinned OSS CAD Suite
+        if: steps.cache-osscad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_TAG}/${OSS_CAD_TGZ}" -o /tmp/osscad.tgz
+          tar -zxf /tmp/osscad.tgz -C /tmp
+          rm -f /tmp/osscad.tgz
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "/tmp/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          /tmp/oss-cad-suite/bin/yosys -V
+
+      - name: Cache and Install Volare SKY130A PDK
+        id: cache-volare
+        uses: actions/cache@v4
+        with:
+          path: /tmp/volare_pdk
+          key: volare-sky130-${{ env.OPEN_PDKS_COMMIT }}
+
+      - name: Enable Volare SKY130A PDK
+        if: steps.cache-volare.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install --quiet volare
+          volare enable --pdk-root "${PDK_ROOT}" --pdk sky130 "${OPEN_PDKS_COMMIT}"
+
+      - name: Download ORFS SKY130 HD Liberty, LEF, KLayout Tech & StdCell GDS
+        run: |
+          mkdir -p asic/pdk
+          BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hd"
+          HS_BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hs"
+          OR_BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD/${OPENROAD_CORNER_COMMIT}/test/sky130hd"
+          curl -fsSL "${BASE}/lib/sky130_fd_sc_hd__tt_025C_1v80.lib" -o asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+          echo "${SKY130_LIB_SHA256}  asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib" | sha256sum -c -
+          curl -fsSL "${OR_BASE}/sky130_fd_sc_hd__ff_n40C_1v95.lib" -o asic/pdk/sky130_fd_sc_hd__ff_n40C_1v95.lib
+          curl -fsSL "${OR_BASE}/sky130_fd_sc_hd__ss_n40C_1v40.lib" -o asic/pdk/sky130_fd_sc_hd__ss_n40C_1v40.lib
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd.tlef" -o asic/pdk/sky130_fd_sc_hd.tlef
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd_merged.lef" -o asic/pdk/sky130_fd_sc_hd_merged.lef
+          curl -fsSL "${HS_BASE}/rcx_patterns.rules" -o asic/pdk/rcx_patterns.rules
+          echo "${RCX_RULES_SHA256}  asic/pdk/rcx_patterns.rules" | sha256sum -c -
+          curl -fsSL "${BASE}/sky130hd.lyt" -o asic/pdk/sky130hd.lyt
+          curl -fsSL "${BASE}/sky130hd.lyp" -o asic/pdk/sky130hd.lyp
+          curl -fsSL "${BASE}/gds/sky130_fd_sc_hd.gds" -o asic/pdk/sky130_fd_sc_hd.gds
+
+      - name: Install OpenROAD, KLayout, Magic, and Netgen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates klayout magic netgen-lvs
+          RELEASES_JSON="/tmp/openroad_releases.json"
+          HTTP_CODE=$(curl -sSL --retry 3 --retry-all-errors \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o "${RELEASES_JSON}" \
+            -w "%{http_code}" \
+            "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=5")
+          if [ "${HTTP_CODE}" -ne 200 ] || [ ! -s "${RELEASES_JSON}" ]; then
+            exit 1
+          fi
+          read -r VERSION DEB_URL < <(python3 - "${RELEASES_JSON}" <<'PY'
+          import json, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as fh:
+              rels = json.load(fh)
+          for rel in rels:
+              for asset in rel.get("assets", []):
+                  name = asset.get("name", "")
+                  if name.endswith("_amd64.deb"):
+                      print(rel["tag_name"], asset["browser_download_url"])
+                      sys.exit(0)
+          sys.exit(1)
+          PY
+          )
+          rm -f "${RELEASES_JSON}"
+          curl -fSL --retry 3 --retry-all-errors "${DEB_URL}" -o /tmp/openroad.deb
+          sudo apt-get install -y /tmp/openroad.deb
+          rm -f /tmp/openroad.deb
+
+      - name: Regenerate Prerequisite Phases 6.18-6.29 GDSII, DEF & Verilog
+        run: |
+          mkdir -p asic/output/exp_ff_buffered asic/output/exp_ff_tree asic/reports/sta \
+                   asic/output/floorplan asic/reports/floorplan \
+                   asic/output/global_placement asic/reports/global_placement \
+                   asic/output/detailed_placement asic/reports/detailed_placement \
+                   asic/output/cts asic/reports/cts \
+                   asic/output/repair_timing asic/reports/repair_timing \
+                   asic/output/global_route asic/reports/global_route \
+                   asic/output/detailed_route asic/reports/detailed_route \
+                   asic/output/parasitic_extraction asic/reports/parasitic_extraction \
+                   asic/output/electrical_repair asic/reports/electrical_repair \
+                   asic/output/signoff asic/reports/signoff \
+                   asic/output/gdsii asic/reports/gdsii \
+                   asic/output/physical_verification asic/reports/physical_verification
+          yosys -s asic/exp_ff_buffered_sky130.ys -l asic/reports/sta/exp_ff_buffered.log
+          python3 asic/insert_ff_buffer_tree.py
+          python3 asic/validate_sdc.py
+          openroad -exit asic/floorplan_sky130.tcl | tee asic/reports/floorplan/openroad_floorplan.log
+          openroad -exit asic/global_placement_sky130.tcl | tee asic/reports/global_placement/openroad_global_placement.log
+          openroad -exit asic/detailed_placement_sky130.tcl | tee asic/reports/detailed_placement/openroad_detailed_placement.log
+          openroad -exit asic/cts_sky130.tcl | tee asic/reports/cts/openroad_cts.log
+          openroad -exit asic/repair_timing_sky130.tcl | tee asic/reports/repair_timing/openroad_repair_timing.log
+          openroad -exit asic/global_route_sky130.tcl | tee asic/reports/global_route/openroad_global_route.log
+          openroad -exit asic/detailed_route_sky130.tcl 2>&1 | tee asic/reports/detailed_route/openroad_detailed_route.log
+          openroad -exit asic/extract_parasitics_sky130.tcl 2>&1 | tee asic/reports/parasitic_extraction/openroad_extract_parasitics.log
+          openroad -exit asic/electrical_repair_sky130.tcl 2>&1 | tee asic/reports/electrical_repair/openroad_electrical_repair.log
+          openroad -exit asic/signoff_validation_sky130.tcl 2>&1 | tee asic/reports/signoff/openroad_signoff.log
+          klayout -zz -r asic/gdsii_streamout_sky130.py 2>&1 | tee asic/reports/gdsii/klayout_gdsii.log
+          test -s asic/output/gdsii/mnx8_processor_top.gds
+          test -s asic/output/gdsii/mnx8_processor_top.v
+
+      - name: Run KLayout SKY130 DRC (Phase 6.30)
+        id: drc
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          set +e
+          DRC_DECK="${PDK_ROOT}/sky130A/libs.tech/klayout/drc/sky130A_mr.drc"
+          if [ ! -f "${DRC_DECK}" ]; then
+            DRC_DECK="${PDK_ROOT}/sky130A/libs.tech/klayout/drc/sky130A.lydrc"
+          fi
+          echo "Using KLayout DRC deck: ${DRC_DECK}"
+          klayout -b -r "${DRC_DECK}" \
+            -rd input=asic/output/gdsii/mnx8_processor_top.gds \
+            -rd report=asic/reports/physical_verification/klayout_drc.lyrdb \
+            -rd feol=true -rd beol=true -rd offgrid=true \
+            2>&1 | tee asic/reports/physical_verification/klayout_drc.log
+          rc=$?
+          echo "drc_deck=${DRC_DECK}" >> "$GITHUB_OUTPUT"
+          echo "exit_code=${rc}" >> "$GITHUB_OUTPUT"
+          exit "${rc}"
+
+      - name: Run Magic Extraction and Netgen LVS (Phase 6.30)
+        id: lvs
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          set +e
+          magic -dnull -noconsole \
+            -rcfile "${PDK_ROOT}/sky130A/libs.tech/magic/sky130A.magicrc" \
+            asic/magic_extract_lvs.tcl \
+            2>&1 | tee asic/reports/physical_verification/magic_extract.log
+          m_rc=$?
+          n_rc=1
+          if [ "${m_rc}" -eq 0 ] && [ -s asic/output/physical_verification/mnx8_magic_extracted.spice ]; then
+            netgen -batch source asic/netgen_lvs.tcl 2>&1 | tee asic/reports/physical_verification/netgen_lvs.log
+            n_rc=$?
+          fi
+          echo "magic_rc=${m_rc}" >> "$GITHUB_OUTPUT"
+          echo "netgen_rc=${n_rc}" >> "$GITHUB_OUTPUT"
+          [ "${m_rc}" -eq 0 ] && [ "${n_rc}" -eq 0 ]
+
+      - name: Record Tool Versions and Parse Physical Verification Reports
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          def ver(cmd):
+              try:
+                  return subprocess.check_output(cmd, stderr=subprocess.STDOUT, text=True).strip().splitlines()[0]
+              except Exception as e:
+                  return f"unavailable ({e})"
+          meta = {
+              "klayout": ver(["klayout", "-v"]),
+              "magic": ver(["magic", "--version"]),
+              "netgen": ver(["netgen", "-batch", "-noconsole"]),
+              "open_pdks_commit": "${{ env.OPEN_PDKS_COMMIT }}",
+              "drc_deck": "${{ steps.drc.outputs.drc_deck }}",
+          }
+          with open("asic/reports/physical_verification/tool_versions.json", "w", encoding="utf-8") as fh:
+              json.dump(meta, fh, indent=2)
+          PY
+          python3 asic/parse_physical_verification.py || true
+          cat asic/reports/physical_verification/phys_verify_report.md || true
+
+      - name: Upload Physical Verification Artifacts (7-day retention)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnx8-sky130-physical-verification
+          retention-days: 7
+          path: |
+            asic/output/physical_verification/mnx8_magic_extracted.spice
+            asic/reports/physical_verification/*
+
+      - name: Validate DRC and LVS Results
+        run: |
+          test -s asic/reports/physical_verification/klayout_drc.lyrdb
+          test -s asic/reports/physical_verification/netgen_lvs.rpt
+          python3 - <<'PY'
+          import json, sys
+          a = json.load(open("asic/reports/physical_verification/phys_verify_audit.json", "r", encoding="utf-8"))
+          if not a.get("overall_physical_verification_pass"):
+              print("ERROR: Physical verification reported violations/mismatches:",
+                    "drc_clean=", a.get("drc_clean"),
+                    "drc_total=", a.get("drc", {}).get("total_violations"),
+                    "lvs_clean=", a.get("lvs_clean"),
+                    "lvs_status=", a.get("lvs", {}).get("status"), file=sys.stderr)
+              sys.exit(1)
+          print("VALIDATED: KLayout SKY130 DRC=0 and Netgen LVS=MATCH.")
+          PY

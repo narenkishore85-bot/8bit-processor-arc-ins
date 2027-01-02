@@ -242,6 +242,7 @@ Waveforms are exported to `output/processor_full_tb.vcd` and `output/demo_progra
 - [OpenROAD Post-Route Electrical Repair (`docs/OPENROAD_ELECTRICAL_REPAIR.md`)](docs/OPENROAD_ELECTRICAL_REPAIR.md)
 - [OpenROAD ASIC Signoff Validation (`docs/OPENROAD_SIGNOFF_VALIDATION.md`)](docs/OPENROAD_SIGNOFF_VALIDATION.md)
 - [SKY130 HD GDSII Layout Generation (`docs/GDSII_GENERATION.md`)](docs/GDSII_GENERATION.md)
+- [SKY130 HD Physical Verification — DRC & LVS (`docs/PHYSICAL_VERIFICATION.md`)](docs/PHYSICAL_VERIFICATION.md)
 - [FPGA Preparation Guide (`docs/fpga.md`)](docs/fpga.md)
 
 ---
