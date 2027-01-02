@@ -237,14 +237,14 @@ jobs:
         run: |
           set -o pipefail
           set +e
-          magic -dnull -noconsole \
+          timeout 300 magic -dnull -noconsole \
             -rcfile "${PDK_ROOT}/sky130A/libs.tech/magic/sky130A.magicrc" \
-            asic/magic_extract_lvs.tcl \
+            < asic/magic_extract_lvs.tcl \
             2>&1 | tee asic/reports/physical_verification/magic_extract.log
           m_rc=$?
           n_rc=1
           if [ "${m_rc}" -eq 0 ] && [ -s asic/output/physical_verification/mnx8_magic_extracted.spice ]; then
-            netgen -batch source asic/netgen_lvs.tcl 2>&1 | tee asic/reports/physical_verification/netgen_lvs.log
+            timeout 300 netgen -batch source asic/netgen_lvs.tcl < /dev/null 2>&1 | tee asic/reports/physical_verification/netgen_lvs.log
             n_rc=$?
           fi
           echo "magic_rc=${m_rc}" >> "$GITHUB_OUTPUT"
