@@ -83,6 +83,9 @@ jobs:
 
       - name: Enable Volare SKY130A PDK
         if: steps.cache-volare.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 -m pip install --quiet volare
           volare enable --pdk-root "${PDK_ROOT}" --pdk sky130 "${OPEN_PDKS_COMMIT}"
