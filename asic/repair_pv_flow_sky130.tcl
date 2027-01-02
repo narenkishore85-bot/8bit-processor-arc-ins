@@ -148,7 +148,19 @@ define_process_corner -ext_model_index 0 X
 extract_parasitics -ext_model_file $rcx_rules
 set spef_file [file join $out_dir "mnx8_pv_repair.spef"]
 write_spef $spef_file
-read_spef $spef_file
+
+if {[info commands define_scene] ne ""} {
+    set corner_opt "-scene"
+    read_spef -name pv_spef $spef_file
+    define_scene tt -liberty sky130_fd_sc_hd__tt_025C_1v80 -spef pv_spef
+    define_scene ff -liberty sky130_fd_sc_hd__ff_n40C_1v95 -spef pv_spef
+    define_scene ss -liberty sky130_fd_sc_hd__ss_n40C_1v40 -spef pv_spef
+} else {
+    set corner_opt "-corner"
+    foreach c {tt ff ss} {
+        read_spef -corner $c $spef_file
+    }
+}
 
 set drv_rpt [file join $rpt_dir "pv_drv.rpt"]
 report_check_types -max_slew -max_capacitance -max_fanout -violators -digits 6 > $drv_rpt
@@ -179,13 +191,8 @@ extract_parasitics -ext_model_file $rcx_rules
 write_spef $spef_file
 
 if {[info commands define_scene] ne ""} {
-    set corner_opt "-scene"
     read_spef -name pv_spef $spef_file
-    define_scene tt -liberty sky130_fd_sc_hd__tt_025C_1v80 -spef pv_spef
-    define_scene ff -liberty sky130_fd_sc_hd__ff_n40C_1v95 -spef pv_spef
-    define_scene ss -liberty sky130_fd_sc_hd__ss_n40C_1v40 -spef pv_spef
 } else {
-    set corner_opt "-corner"
     foreach c {tt ff ss} {
         read_spef -corner $c $spef_file
     }
