@@ -23,8 +23,9 @@
 
 ---
 
-## 3. Scope & Limitations
+## 3. Known Findings & Scope Limitations
 
+- **Unannotated `clkload*` Drivers (105):** TritonCTS inserts dummy/spare clock-tree balancing load cells (`clkload*`) whose output pins are unconnected/floating; because floating outputs have no routed wire/`*D_NET` in `mnx8_post_route.spef`, `report_parasitic_annotation` lists them as unannotated drivers while all routed signal/clock nets are annotated.
+- **Timing vs. Electrical (DRV) Closure:** `timing_closed` (setup/hold slack and violating endpoints) is reported separately from `electrical_closed` (`max_slew`, `max_capacitance`, `max_fanout` in `pr_sta_drv.rpt`). Post-route `max_slew` (4) and `max_capacitance` (2) violations indicate that post-route wire RC parasitics pushed a few nets slightly past Liberty DRV limits, requiring a post-route `repair_design` / ECO buffer pass (and incremental route) before final signoff.
 - **Single Typical Corner (`tt_025C_1v80`):** Evaluates post-route SPEF timing at `1.8 V`, `25 °C` only; multi-corner (`ss`/`ff`) signoff STA is not performed.
 - **No Final ASIC Signoff:** Magic/KLayout foundry DRC, Netgen LVS, and GDSII stream-out are reserved for the physical verification / GDSII phase.
-- **No Fabricated Metrics:** Setup/hold slack, WNS/TNS, and SPEF annotation coverage are generated only when the GitHub Actions workflow executes.

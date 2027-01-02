@@ -120,8 +120,15 @@ set setup_wns [safe_sta_val {sta::worst_slack -max}]
 set hold_wns  [safe_sta_val {sta::worst_slack -min}]
 set setup_tns [safe_sta_val {sta::total_negative_slack -max}]
 set hold_tns  [safe_sta_val {sta::total_negative_slack -min}]
-set setup_ep  [safe_sta_int {sta::endpoint_violation_count -max}]
-set hold_ep   [safe_sta_int {sta::endpoint_violation_count -min}]
+
+if {[catch {set setup_ep [expr {int([sta::endpoint_violation_count max])}]} ep_max_err]} {
+    puts "ERROR: sta::endpoint_violation_count max failed: $ep_max_err"
+    exit 1
+}
+if {[catch {set hold_ep [expr {int([sta::endpoint_violation_count min])}]} ep_min_err]} {
+    puts "ERROR: sta::endpoint_violation_count min failed: $ep_min_err"
+    exit 1
+}
 
 set setup_closed 0
 set hold_closed  0

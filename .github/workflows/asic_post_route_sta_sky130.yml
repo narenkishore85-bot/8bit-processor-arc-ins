@@ -175,6 +175,8 @@ jobs:
           fi
           cat asic/reports/post_route_sta/pr_sta_summary.rpt || true
           cat asic/reports/post_route_sta/pr_sta_report.md || true
+          echo "--- Post-Route DRV Report ---"
+          cat asic/reports/post_route_sta/pr_sta_drv.rpt || true
 
       - name: Upload Post-Route STA Artifacts (7-day retention)
         if: always()
@@ -186,6 +188,7 @@ jobs:
             asic/output/post_route_sta/mnx8_post_route.v
             asic/reports/post_route_sta/pr_sta_*.rpt
             asic/reports/post_route_sta/pr_sta_metrics.json
+            asic/reports/post_route_sta/pr_sta_full_audit.json
             asic/reports/post_route_sta/pr_sta_report.md
             asic/reports/post_route_sta/openroad_post_route_sta.log
 
@@ -207,6 +210,7 @@ jobs:
             asic/reports/post_route_sta/pr_sta_skew_latency.rpt \
             asic/reports/post_route_sta/pr_sta_summary.rpt \
             asic/reports/post_route_sta/pr_sta_metrics.json \
+            asic/reports/post_route_sta/pr_sta_full_audit.json \
             asic/reports/post_route_sta/pr_sta_report.md \
             asic/reports/post_route_sta/openroad_post_route_sta.log; do
             if [ ! -s "$f" ]; then
@@ -214,11 +218,26 @@ jobs:
               exit 1
             fi
           done
+          if grep -E -q '\[ERROR (STA|ORD)-|^ERROR:' asic/reports/post_route_sta/openroad_post_route_sta.log; then
+            echo "ERROR: OpenROAD/OpenSTA reported errors in openroad_post_route_sta.log:"
+            grep -E '\[ERROR (STA|ORD)-|^ERROR:' asic/reports/post_route_sta/openroad_post_route_sta.log
+            exit 1
+          fi
           python3 - <<'PY'
           import json, sys
-          m = json.load(open("asic/reports/post_route_sta/pr_sta_metrics.json", "r", encoding="utf-8"))
-          if not m.get("timing_closed"):
-              print(f"ERROR: Post-route STA timing not closed: {m}", file=sys.stderr)
+          a = json.load(open("asic/reports/post_route_sta/pr_sta_full_audit.json", "r", encoding="utf-8"))
+          if a.get("setup_violating_endpoints", -1) < 0 or a.get("hold_violating_endpoints", -1) < 0:
+              print(f"ERROR: Invalid violating endpoint count: {a}", file=sys.stderr)
               sys.exit(1)
-          print(f"VALIDATED: Post-route STA PASS — Setup={m['setup_worst_slack_ns']} ns, Hold={m['hold_worst_slack_ns']} ns, Violating endpoints: setup={m['setup_violating_endpoints']}, hold={m['hold_violating_endpoints']}.")
+          if not a.get("timing_closed"):
+              print(f"ERROR: Post-route STA timing not closed: {a}", file=sys.stderr)
+              sys.exit(1)
+          drv = a.get("drv", {})
+          print(
+              f"TIMING_CLOSED=True (Setup={a['setup_worst_slack_ns']} ns ep={a['setup_violating_endpoints']}, "
+              f"Hold={a['hold_worst_slack_ns']} ns ep={a['hold_violating_endpoints']}) | "
+              f"ELECTRICAL_CLOSED={a.get('electrical_closed')} "
+              f"(max_slew={drv.get('max_slew_violations')}, max_cap={drv.get('max_cap_violations')}, max_fanout={drv.get('max_fanout_violations')}) | "
+              f"OVERALL={a.get('overall_signoff_status')}"
+          )
           PY
