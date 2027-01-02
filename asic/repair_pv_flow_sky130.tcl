@@ -136,11 +136,12 @@ detailed_placement
 check_placement -verbose
 
 # 9. Filler Cell Insertion (bridges nwell/hvtp across cell gaps)
-filler_placement {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8}
+set fill_cells {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8}
+filler_placement $fill_cells
 global_connect
 check_placement -verbose
 
-# 10. Final Global Route + Pin Access + Detailed Route
+# 10. Detailed Route + OpenRCX Parasitic Extraction + Post-Route DRV/Hold Closure Loop
 set block [[ [ord::get_db] getChip ] getBlock]
 clear_signal_routes $block
 global_route -guide_file [file join $out_dir "mnx8_pv_repair.guide"] \
@@ -149,7 +150,6 @@ pin_access
 detailed_route -output_drc [file join $rpt_dir "pv_dr_drc.rpt"] \
                -output_maze [file join $out_dir "pv_dr_maze.log"] -verbose 1
 
-# 11. OpenRCX Parasitic Extraction & Multi-Corner STA
 define_process_corner -ext_model_index 0 X
 extract_parasitics -ext_model_file $rcx_rules
 set spef_file [file join $out_dir "mnx8_pv_repair.spef"]
@@ -168,19 +168,52 @@ if {[info commands define_scene] ne ""} {
     }
 }
 
+# Check post-route DRV and hold; if any DRV or hold < 50 ps, remove fillers, repair, re-fill, re-route, re-extract
+set drv_rpt [file join $rpt_dir "pv_drv.rpt"]
+report_check_types -max_slew -max_capacitance -max_fanout -violators -digits 6 > $drv_rpt
+set post_hold_wns [sta::worst_slack -min]
+if {[file size $drv_rpt] > 0 || $post_hold_wns < 0.050} {
+    puts "Post-route DRV/Hold repair triggered (drv_size=[file size $drv_rpt], hold=$post_hold_wns ns)..."
+    catch {remove_fillers}
+    repair_design -slew_margin 35 -cap_margin 35
+    repair_timing -hold -hold_margin 0.05
+    global_connect
+    detailed_placement
+    filler_placement $fill_cells
+    global_connect
+    check_placement -verbose
+    clear_signal_routes $block
+    global_route -guide_file [file join $out_dir "mnx8_pv_repair.guide"] \
+                 -congestion_report_file [file join $rpt_dir "pv_gr_congestion.rpt"] -verbose
+    pin_access
+    detailed_route -output_drc [file join $rpt_dir "pv_dr_drc.rpt"] \
+                   -output_maze [file join $out_dir "pv_dr_maze.log"] -verbose 1
+    extract_parasitics -ext_model_file $rcx_rules
+    write_spef $spef_file
+    if {[info commands define_scene] ne ""} {
+        read_spef -name pv_spef $spef_file
+    } else {
+        foreach c {tt ff ss} {
+            read_spef -corner $c $spef_file
+        }
+    }
+}
+
 foreach c {tt ff ss} {
     report_checks $corner_opt $c -path_delay max -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "pv_setup_${c}.rpt"]
     report_checks $corner_opt $c -path_delay min -fields {slew cap input_pins fanout} -format full_clock_expanded -digits 4 > [file join $rpt_dir "pv_hold_${c}.rpt"]
 }
 report_wns >  [file join $rpt_dir "pv_wns_tns.rpt"]
 report_tns >> [file join $rpt_dir "pv_wns_tns.rpt"]
-report_check_types -max_slew -max_capacitance -max_fanout -violators -digits 6 > [file join $rpt_dir "pv_drv.rpt"]
+report_check_types -max_slew -max_capacitance -max_fanout -violators -digits 6 > $drv_rpt
 
-# 12. Export ODB, DEF, Functional Verilog, and PG-connected LVS Verilog
+# 12. Export ODB, DEF, Functional Verilog (without physical-only cells), and PG-connected LVS Verilog
+set phys_only_cells {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8 sky130_fd_sc_hd__tapvpwrvgnd_1}
 write_db  [file join $out_dir "mnx8_pv_repair.odb"]
 write_def [file join $out_dir "mnx8_pv_repair.def"]
-write_verilog [file join $out_dir "mnx8_pv_repair.v"]
-write_verilog -include_pwr_gnd -remove_cells {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8 sky130_fd_sc_hd__tapvpwrvgnd_1} [file join $out_dir "mnx8_pv_repair_lvs.v"]
+write_verilog -remove_cells $phys_only_cells [file join $out_dir "mnx8_pv_repair.v"]
+set lvs_v_path [file join $out_dir "mnx8_pv_repair_lvs.v"]
+write_verilog -include_pwr_gnd -remove_cells $phys_only_cells $lvs_v_path
 
 # 13. Metrics JSON
 set dbu [expr {double([$block getDbUnitsPerMicron])}]

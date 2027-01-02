@@ -134,6 +134,15 @@ jobs:
           python3 asic/insert_ff_buffer_tree.py
           python3 asic/validate_sdc.py
           openroad -exit asic/repair_pv_flow_sky130.tcl 2>&1 | tee asic/reports/pv_repair/openroad_pv_repair.log
+          python3 - <<'PY'
+          import re
+          p = "asic/output/pv_repair/mnx8_pv_repair_lvs.v"
+          txt = open(p, "r", encoding="utf-8").read()
+          # Keep VDD/VSS as internal PG/well nets (matching DEF/GDS 45 signal/clock ports)
+          txt = re.sub(r",\s*(?:VDD|VSS)\b", "", txt)
+          txt = re.sub(r"\binout\s+(?:VDD|VSS)\s*;", lambda m: m.group(0).replace("inout", "wire"), txt)
+          open(p, "w", encoding="utf-8").write(txt)
+          PY
           klayout -zz -r asic/gdsii_pv_repair_sky130.py 2>&1 | tee asic/reports/pv_repair/klayout_gdsii.log
           test -s asic/output/pv_repair/mnx8_pv_repair.gds
           test -s asic/output/pv_repair/mnx8_pv_repair_lvs.v
