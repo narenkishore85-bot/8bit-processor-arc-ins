@@ -66,6 +66,15 @@ link_design $top_module
 set ::env(MNX8_CLK_PERIOD) $clk_period
 read_sdc $sdc_path
 
+if {[info commands define_scene] ne ""} {
+    set corner_opt "-scene"
+    define_scene tt -liberty sky130_fd_sc_hd__tt_025C_1v80
+    define_scene ff -liberty sky130_fd_sc_hd__ff_n40C_1v95
+    define_scene ss -liberty sky130_fd_sc_hd__ss_n40C_1v40
+} else {
+    set corner_opt "-corner"
+}
+
 # 2. Floorplan + Tracks + Pins
 initialize_floorplan \
     -utilization $util_pct \
@@ -148,25 +157,15 @@ define_process_corner -ext_model_index 0 X
 extract_parasitics -ext_model_file $rcx_rules
 set spef_file [file join $out_dir "mnx8_pv_repair.spef"]
 write_spef $spef_file
-
-if {[info commands define_scene] ne ""} {
-    set corner_opt "-scene"
-    read_spef -name pv_spef $spef_file
-    define_scene tt -liberty sky130_fd_sc_hd__tt_025C_1v80 -spef pv_spef
-    define_scene ff -liberty sky130_fd_sc_hd__ff_n40C_1v95 -spef pv_spef
-    define_scene ss -liberty sky130_fd_sc_hd__ss_n40C_1v40 -spef pv_spef
-} else {
-    set corner_opt "-corner"
-    foreach c {tt ff ss} {
-        read_spef -corner $c $spef_file
-    }
-}
+read_spef $spef_file
 
 set drv_rpt [file join $rpt_dir "pv_drv.rpt"]
 report_check_types -max_slew -max_capacitance -max_fanout -violators -digits 6 > $drv_rpt
 set post_hold_wns [sta::worst_slack -min]
 if {[file size $drv_rpt] > 0 || $post_hold_wns < 0.050} {
     puts "Post-route DRV/Hold repair triggered (drv_size=[file size $drv_rpt], hold=$post_hold_wns ns)..."
+    set_wire_rc -signal -layer met2
+    set_wire_rc -clock -layer met3
     repair_design -slew_margin 35 -cap_margin 35
     repair_timing -hold -hold_margin 0.05
     global_connect
@@ -189,9 +188,8 @@ detailed_route -output_drc [file join $rpt_dir "pv_dr_drc.rpt"] \
 
 extract_parasitics -ext_model_file $rcx_rules
 write_spef $spef_file
-
 if {[info commands define_scene] ne ""} {
-    read_spef -name pv_spef $spef_file
+    read_spef $spef_file
 } else {
     foreach c {tt ff ss} {
         read_spef -corner $c $spef_file
