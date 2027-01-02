@@ -135,13 +135,7 @@ repair_timing -hold -hold_margin 0.05
 detailed_placement
 check_placement -verbose
 
-# 9. Filler Cell Insertion (bridges nwell/hvtp across cell gaps)
-set fill_cells {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8}
-filler_placement $fill_cells
-global_connect
-check_placement -verbose
-
-# 10. Detailed Route + OpenRCX Parasitic Extraction + Post-Route DRV/Hold Closure Loop
+# 9. Pre-Filler Detailed Route + OpenRCX Extraction + Post-Route DRV/Hold Closure
 set block [[ [ord::get_db] getChip ] getBlock]
 clear_signal_routes $block
 global_route -guide_file [file join $out_dir "mnx8_pv_repair.guide"] \
@@ -154,6 +148,35 @@ define_process_corner -ext_model_index 0 X
 extract_parasitics -ext_model_file $rcx_rules
 set spef_file [file join $out_dir "mnx8_pv_repair.spef"]
 write_spef $spef_file
+read_spef $spef_file
+
+set drv_rpt [file join $rpt_dir "pv_drv.rpt"]
+report_check_types -max_slew -max_capacitance -max_fanout -violators -digits 6 > $drv_rpt
+set post_hold_wns [sta::worst_slack -min]
+if {[file size $drv_rpt] > 0 || $post_hold_wns < 0.050} {
+    puts "Post-route DRV/Hold repair triggered (drv_size=[file size $drv_rpt], hold=$post_hold_wns ns)..."
+    repair_design -slew_margin 35 -cap_margin 35
+    repair_timing -hold -hold_margin 0.05
+    global_connect
+    detailed_placement
+    check_placement -verbose
+}
+
+# 10. Filler Cell Insertion + Final Detailed Route + OpenRCX Extraction + 3-Corner STA
+set fill_cells {sky130_fd_sc_hd__fill_1 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_8}
+filler_placement $fill_cells
+global_connect
+check_placement -verbose
+
+clear_signal_routes $block
+global_route -guide_file [file join $out_dir "mnx8_pv_repair.guide"] \
+             -congestion_report_file [file join $rpt_dir "pv_gr_congestion.rpt"] -verbose
+pin_access
+detailed_route -output_drc [file join $rpt_dir "pv_dr_drc.rpt"] \
+               -output_maze [file join $out_dir "pv_dr_maze.log"] -verbose 1
+
+extract_parasitics -ext_model_file $rcx_rules
+write_spef $spef_file
 
 if {[info commands define_scene] ne ""} {
     set corner_opt "-scene"
@@ -165,37 +188,6 @@ if {[info commands define_scene] ne ""} {
     set corner_opt "-corner"
     foreach c {tt ff ss} {
         read_spef -corner $c $spef_file
-    }
-}
-
-# Check post-route DRV and hold; if any DRV or hold < 50 ps, remove fillers, repair, re-fill, re-route, re-extract
-set drv_rpt [file join $rpt_dir "pv_drv.rpt"]
-report_check_types -max_slew -max_capacitance -max_fanout -violators -digits 6 > $drv_rpt
-set post_hold_wns [sta::worst_slack -min]
-if {[file size $drv_rpt] > 0 || $post_hold_wns < 0.050} {
-    puts "Post-route DRV/Hold repair triggered (drv_size=[file size $drv_rpt], hold=$post_hold_wns ns)..."
-    catch {remove_fillers}
-    repair_design -slew_margin 35 -cap_margin 35
-    repair_timing -hold -hold_margin 0.05
-    global_connect
-    detailed_placement
-    filler_placement $fill_cells
-    global_connect
-    check_placement -verbose
-    clear_signal_routes $block
-    global_route -guide_file [file join $out_dir "mnx8_pv_repair.guide"] \
-                 -congestion_report_file [file join $rpt_dir "pv_gr_congestion.rpt"] -verbose
-    pin_access
-    detailed_route -output_drc [file join $rpt_dir "pv_dr_drc.rpt"] \
-                   -output_maze [file join $out_dir "pv_dr_maze.log"] -verbose 1
-    extract_parasitics -ext_model_file $rcx_rules
-    write_spef $spef_file
-    if {[info commands define_scene] ne ""} {
-        read_spef -name pv_spef $spef_file
-    } else {
-        foreach c {tt ff ss} {
-            read_spef -corner $c $spef_file
-        }
     }
 }
 
