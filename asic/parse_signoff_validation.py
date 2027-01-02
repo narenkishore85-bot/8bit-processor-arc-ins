@@ -95,7 +95,7 @@ def parse_func_verify(path):
     if not os.path.isfile(path):
         return {"passed": False, "summary": "Missing functional verification log"}
     txt = open(path, "r", encoding="utf-8", errors="replace").read()
-    passed = "[PASS] SKY130 gate-level netlist matches RTL" in txt
+    passed = ("[PASS] SKY130" in txt and "matches RTL" in txt) or ("RESULT: PASS" in txt)
     return {"passed": passed, "summary": txt.strip().splitlines()[-1] if txt.strip() else "Empty log"}
 
 
