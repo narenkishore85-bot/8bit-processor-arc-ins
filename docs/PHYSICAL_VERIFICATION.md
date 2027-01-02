@@ -17,3 +17,14 @@ Run open-source PDK Design Rule Checking (KLayout `sky130A`) and Layout vs. Sche
 - `asic/netgen_lvs.tcl`
 - `asic/parse_physical_verification.py`
 - `.github/workflows/asic_physical_verification_sky130.yml`
+
+## Phase 6.30.1 — Physical Verification Repair Flow
+
+Phase 6.30 (run `53329583737`) confirmed two physical-design root causes on the pre-PDN/pre-filler layout:
+1. **KLayout DRC (`2271` violations):** `nwell.2a` (`1351`), `hvtp.2` (`308`), `hvtp.1` (`306`), and `nwell.1` (`306`) due to missing well-tap cells (`tapvpwrvgnd_1`) and standard-cell fillers (`fill_1/2/4/8`). Zero metal/via/poly/diff violations occurred.
+2. **Netgen LVS (`MISMATCH`):** All `5300` standard-cell devices and `45` signal ports matched, but `VPWR`/`VGND`/`VPB`/`VNB` rails differed because the Phase 6.29 baseline lacked a PDN and `-include_pwr_gnd` LVS netlist export.
+
+The separate Phase 6.30.1 repair flow preserves RTL, SDC, and Phase 6.29 outputs untouched:
+- `asic/repair_pv_flow_sky130.tcl` (tapcells, `VDD`/`VSS` PDN, fillers, routing, OpenRCX, 3-corner STA, functional + LVS Verilog)
+- `asic/gdsii_pv_repair_sky130.py`, `asic/magic_extract_pv_repair.tcl`, `asic/netgen_lvs_pv_repair.tcl`, `asic/parse_pv_repair.py`
+- `.github/workflows/asic_pv_repair_sky130.yml`

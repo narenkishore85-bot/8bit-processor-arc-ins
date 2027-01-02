@@ -1,0 +1,197 @@
+name: MNX-8 SKY130 HD Physical Verification Repair (Phase 6.30.1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clk_period_ns:
+        description: "Clock period in ns (default: 50.0 = 20 MHz)"
+        required: false
+        default: "50.0"
+
+jobs:
+  pv-repair:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    env:
+      ORFS_COMMIT: "b5dceb3c08fd30c9a1c5c0587bc6a57e0392080a"
+      OPENROAD_CORNER_COMMIT: "d50f71773edd04f2557eec5c9efc3530b773c32c"
+      OPEN_PDKS_COMMIT: "fa87f8f4bbcc7255b6f0c0fb506960f531ae2392"
+      MAGIC_COMMIT: "c0c9c8f4e1b4"
+      NETGEN_COMMIT: "90b2844bb89e"
+      SKY130_LIB_SHA256: "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+      RCX_RULES_SHA256: "d5bd9b1077ceac9929416abca272a6d52e51cd9a575453a31d129817bb286476"
+      OSS_CAD_TAG: "2026-12-28"
+      OSS_CAD_TGZ: "oss-cad-suite-linux-x64-20261228.tgz"
+      PDK_ROOT: "/tmp/volare_pdk"
+      MNX8_CLK_PERIOD: ${{ github.event.inputs.clk_period_ns || '50.0' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pinned OSS CAD Suite (Yosys + Icarus Verilog)
+        id: cache-osscad
+        uses: actions/cache@v4
+        with:
+          path: /tmp/oss-cad-suite
+          key: osscad-${{ runner.os }}-${{ env.OSS_CAD_TAG }}
+
+      - name: Install pinned OSS CAD Suite
+        if: steps.cache-osscad.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_TAG}/${OSS_CAD_TGZ}" -o /tmp/osscad.tgz
+          tar -zxf /tmp/osscad.tgz -C /tmp
+          rm -f /tmp/osscad.tgz
+
+      - name: Add OSS CAD Suite to PATH
+        run: |
+          echo "/tmp/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          /tmp/oss-cad-suite/bin/yosys -V
+          /tmp/oss-cad-suite/bin/iverilog -V | head -n 1
+
+      - name: Cache and Install Volare SKY130A PDK
+        id: cache-volare
+        uses: actions/cache@v4
+        with:
+          path: /tmp/volare_pdk
+          key: volare-sky130-${{ env.OPEN_PDKS_COMMIT }}
+
+      - name: Enable Volare SKY130A PDK
+        if: steps.cache-volare.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -m pip install --quiet volare
+          volare enable --pdk-root "${PDK_ROOT}" --pdk sky130 "${OPEN_PDKS_COMMIT}"
+
+      - name: Download ORFS SKY130 HD PDK Files
+        run: |
+          mkdir -p asic/pdk
+          BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hd"
+          HS_BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/${ORFS_COMMIT}/flow/platforms/sky130hs"
+          OR_BASE="https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD/${OPENROAD_CORNER_COMMIT}/test/sky130hd"
+          curl -fsSL "${BASE}/lib/sky130_fd_sc_hd__tt_025C_1v80.lib" -o asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib
+          echo "${SKY130_LIB_SHA256}  asic/pdk/sky130_fd_sc_hd__tt_025C_1v80.lib" | sha256sum -c -
+          curl -fsSL "${OR_BASE}/sky130_fd_sc_hd__ff_n40C_1v95.lib" -o asic/pdk/sky130_fd_sc_hd__ff_n40C_1v95.lib
+          curl -fsSL "${OR_BASE}/sky130_fd_sc_hd__ss_n40C_1v40.lib" -o asic/pdk/sky130_fd_sc_hd__ss_n40C_1v40.lib
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd.tlef" -o asic/pdk/sky130_fd_sc_hd.tlef
+          curl -fsSL "${BASE}/lef/sky130_fd_sc_hd_merged.lef" -o asic/pdk/sky130_fd_sc_hd_merged.lef
+          curl -fsSL "${HS_BASE}/rcx_patterns.rules" -o asic/pdk/rcx_patterns.rules
+          echo "${RCX_RULES_SHA256}  asic/pdk/rcx_patterns.rules" | sha256sum -c -
+          curl -fsSL "${BASE}/sky130hd.lyt" -o asic/pdk/sky130hd.lyt
+          curl -fsSL "${BASE}/gds/sky130_fd_sc_hd.gds" -o asic/pdk/sky130_fd_sc_hd.gds
+
+      - name: Install OpenROAD, KLayout, and Build Dependencies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates klayout build-essential m4 tcsh tcl-dev tk-dev libx11-dev git
+          RELEASES_JSON="/tmp/openroad_releases.json"
+          curl -sSL -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${GH_TOKEN}" \
+            -o "${RELEASES_JSON}" "https://api.github.com/repos/The-OpenROAD-Project/OpenROAD/releases?per_page=5"
+          DEB_URL=$(python3 -c "import json; rels=json.load(open('${RELEASES_JSON}')); print(next(a['browser_download_url'] for r in rels for a in r.get('assets',[]) if a['name'].endswith('_amd64.deb')))")
+          rm -f "${RELEASES_JSON}"
+          curl -fSL --retry 3 "${DEB_URL}" -o /tmp/openroad.deb
+          sudo apt-get install -y /tmp/openroad.deb
+          rm -f /tmp/openroad.deb
+
+      - name: Cache Pinned Magic (8.3.722) and Netgen (1.5.337)
+        id: cache-magic-netgen
+        uses: actions/cache@v4
+        with:
+          path: /tmp/eda_tools
+          key: eda-tools-${{ runner.os }}-${{ env.MAGIC_COMMIT }}-${{ env.NETGEN_COMMIT }}
+
+      - name: Build Pinned Magic and Netgen
+        if: steps.cache-magic-netgen.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/eda_tools /tmp/src_build
+          git clone https://github.com/RTimothyEdwards/magic.git /tmp/src_build/magic
+          cd /tmp/src_build/magic && git checkout "${MAGIC_COMMIT}" && ./configure --prefix=/tmp/eda_tools && make -j"$(nproc)" && make install
+          git clone https://github.com/RTimothyEdwards/netgen.git /tmp/src_build/netgen
+          cd /tmp/src_build/netgen && git checkout "${NETGEN_COMMIT}" && ./configure --prefix=/tmp/eda_tools && make -j"$(nproc)" && make install
+          rm -rf /tmp/src_build
+
+      - name: Add Magic and Netgen to PATH
+        run: echo "/tmp/eda_tools/bin" >> "$GITHUB_PATH"
+
+      - name: Synthesize Buffered Netlist & Run Phase 6.30.1 Repaired OpenROAD Flow
+        run: |
+          mkdir -p asic/output/exp_ff_buffered asic/output/exp_ff_tree asic/reports/sta \
+                   asic/output/pv_repair asic/reports/pv_repair
+          yosys -s asic/exp_ff_buffered_sky130.ys -l asic/reports/sta/exp_ff_buffered.log
+          python3 asic/insert_ff_buffer_tree.py
+          python3 asic/validate_sdc.py
+          openroad -exit asic/repair_pv_flow_sky130.tcl 2>&1 | tee asic/reports/pv_repair/openroad_pv_repair.log
+          klayout -zz -r asic/gdsii_pv_repair_sky130.py 2>&1 | tee asic/reports/pv_repair/klayout_gdsii.log
+          test -s asic/output/pv_repair/mnx8_pv_repair.gds
+          test -s asic/output/pv_repair/mnx8_pv_repair_lvs.v
+
+      - name: Run Post-Repair Gate-Level Functional Verification
+        continue-on-error: true
+        run: |
+          python3 asic/fetch_sky130_models.py --verilog asic/output/pv_repair/mnx8_pv_repair.v
+          python3 verification/run_sky130_gate_level.py --netlist asic/output/pv_repair/mnx8_pv_repair.v 2>&1 | tee asic/reports/pv_repair/pv_func_verify.log
+
+      - name: Run KLayout SKY130 DRC
+        continue-on-error: true
+        run: |
+          DRC_DECK="${PDK_ROOT}/sky130A/libs.tech/klayout/drc/sky130A_mr.drc"
+          klayout -b -r "${DRC_DECK}" \
+            -rd input="$PWD/asic/output/pv_repair/mnx8_pv_repair.gds" \
+            -rd report="$PWD/asic/reports/pv_repair/klayout_drc.lyrdb" \
+            -rd feol=true -rd beol=true -rd offgrid=true \
+            2>&1 | tee asic/reports/pv_repair/klayout_drc.log
+
+      - name: Run Magic Extraction and Netgen LVS
+        continue-on-error: true
+        run: |
+          timeout 600 magic -dnull -noconsole \
+            -rcfile "${PDK_ROOT}/sky130A/libs.tech/magic/sky130A.magicrc" \
+            < asic/magic_extract_pv_repair.tcl \
+            2>&1 | tee asic/reports/pv_repair/magic_extract.log
+          if [ -s asic/output/pv_repair/mnx8_pv_repair_extracted.spice ]; then
+            timeout 600 netgen -batch source asic/netgen_lvs_pv_repair.tcl < /dev/null 2>&1 | tee asic/reports/pv_repair/netgen_lvs.log
+          fi
+
+      - name: Parse Phase 6.30.1 Audit & Print Summary
+        if: always()
+        run: |
+          python3 asic/parse_pv_repair.py || true
+          cat asic/reports/pv_repair/pv_repair_report.md || true
+
+      - name: Upload Phase 6.30.1 Artifacts (7-day retention)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnx8-sky130-pv-repair
+          retention-days: 7
+          path: |
+            asic/output/pv_repair/mnx8_pv_repair.gds
+            asic/output/pv_repair/mnx8_pv_repair.def
+            asic/output/pv_repair/mnx8_pv_repair.v
+            asic/output/pv_repair/mnx8_pv_repair_lvs.v
+            asic/output/pv_repair/mnx8_pv_repair_extracted.spice
+            asic/reports/pv_repair/*
+
+      - name: Validate DRC, LVS, Timing, DRV, and Functional Equivalence
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          a = json.load(open("asic/reports/pv_repair/pv_repair_audit.json", "r", encoding="utf-8"))
+          if not a.get("overall_pass"):
+              print("ERROR: Phase 6.30.1 gates failed:", a.get("gates"), file=sys.stderr)
+              sys.exit(1)
+          print("VALIDATED: DRC=0, LVS=MATCH, Timing=PASS, DRV=0, Functional=PASS.")
+          PY
