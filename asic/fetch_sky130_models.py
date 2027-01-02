@@ -28,23 +28,33 @@ def download_if_missing(url, dst):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Fetch official SKY130 HD functional Verilog models.")
     parser.add_argument("--stats", default=DEFAULT_STATS_PATH, help="Path to Yosys stat -json file")
+    parser.add_argument("--verilog", default=None, help="Optional gate-level Verilog netlist to scan for sky130_fd_sc_hd__* cells")
     args = parser.parse_args(argv)
     stats_path = args.stats if os.path.isabs(args.stats) else os.path.join(REPO_ROOT, args.stats)
 
-    if not os.path.isfile(stats_path):
-        print(f"[ERROR] Missing {stats_path}. Run asic/run_sky130_synth.py or pass --stats <json>.", file=sys.stderr)
+    cell_set = set()
+    if os.path.isfile(stats_path):
+        stats = json.load(open(stats_path, "r", encoding="utf-8"))
+        top = stats["modules"].get("\\processor_top") or stats["modules"].get("processor_top")
+        cell_set.update(top["num_cells_by_type"].keys())
+        for extra_json in (
+            os.path.join(REPO_ROOT, "asic", "output", "exp_buffered", "stats.json"),
+            os.path.join(REPO_ROOT, "asic", "output", "exp_ff_buffered", "stats.json"),
+        ):
+            if os.path.isfile(extra_json):
+                exp_stats = json.load(open(extra_json, "r", encoding="utf-8"))
+                cell_set.update(exp_stats["modules"]["\\processor_top"]["num_cells_by_type"].keys())
+    elif not args.verilog:
+        print(f"[ERROR] Missing {stats_path}. Run asic/run_sky130_synth.py or pass --stats <json> / --verilog <v>.", file=sys.stderr)
         return 1
 
-    stats = json.load(open(stats_path, "r", encoding="utf-8"))
-    top = stats["modules"].get("\\processor_top") or stats["modules"].get("processor_top")
-    cell_set = set(top["num_cells_by_type"].keys())
-    for extra_json in (
-        os.path.join(REPO_ROOT, "asic", "output", "exp_buffered", "stats.json"),
-        os.path.join(REPO_ROOT, "asic", "output", "exp_ff_buffered", "stats.json"),
-    ):
-        if os.path.isfile(extra_json):
-            exp_stats = json.load(open(extra_json, "r", encoding="utf-8"))
-            cell_set.update(exp_stats["modules"]["\\processor_top"]["num_cells_by_type"].keys())
+    if args.verilog:
+        v_path = args.verilog if os.path.isabs(args.verilog) else os.path.join(REPO_ROOT, args.verilog)
+        if not os.path.isfile(v_path):
+            print(f"[ERROR] Missing Verilog netlist: {v_path}", file=sys.stderr)
+            return 1
+        v_txt = open(v_path, "r", encoding="utf-8", errors="replace").read()
+        cell_set.update(re.findall(r"\b(sky130_fd_sc_hd__[A-Za-z0-9_]+)\b", v_txt))
     cells = sorted(cell_set)
     base_cells = sorted({c.replace("sky130_fd_sc_hd__", "").rsplit("_", 1)[0] for c in cells})
     print(f"Mapped cell types: {len(cells)} ({len(base_cells)} base cells)")
