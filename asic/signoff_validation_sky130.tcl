@@ -131,33 +131,45 @@ puts "Corners       : tt (25C 1.80V), ff (-40C 1.95V), ss (-40C 1.40V)"
 puts "SDC           : $sdc_path (unmodified, $clk_period ns)"
 
 # 1. Multi-corner Liberty + OpenDB + SDC + SPEF initialization
-# OpenROAD 27Q1+ uses define_scene/-scene; older versions use define_corners/-corner
+# OpenROAD 27Q1+ uses read_liberty -> read_db -> read_sdc -> read_spef -name -> define_scene
 set use_scenes [expr {[info commands define_scene] ne ""}]
 if {$use_scenes} {
     set corner_opt "-scene"
-    define_scene tt -liberty $lib_tt
-    define_scene ff -liberty $lib_ff
-    define_scene ss -liberty $lib_ss
+    read_liberty $lib_tt
+    read_liberty $lib_ff
+    read_liberty $lib_ss
+    if {[catch {read_db $in_odb} db_err]} {
+        puts "ERROR: read_db $in_odb failed: $db_err"
+        exit 1
+    }
+    set ::env(MNX8_CLK_PERIOD) $clk_period
+    read_sdc $sdc_path
+    set_propagated_clock [all_clocks]
+    if {[catch {read_spef -name signoff_spef $in_spef} sp_err]} {
+        puts "ERROR: read_spef $in_spef failed: $sp_err"
+        exit 1
+    }
+    define_scene tt -liberty sky130_fd_sc_hd__tt_025C_1v80 -spef signoff_spef
+    define_scene ff -liberty sky130_fd_sc_hd__ff_n40C_1v95 -spef signoff_spef
+    define_scene ss -liberty sky130_fd_sc_hd__ss_n40C_1v40 -spef signoff_spef
 } else {
     set corner_opt "-corner"
     define_corners tt ff ss
     read_liberty -corner tt $lib_tt
     read_liberty -corner ff $lib_ff
     read_liberty -corner ss $lib_ss
-}
-
-if {[catch {read_db $in_odb} db_err]} {
-    puts "ERROR: read_db $in_odb failed: $db_err"
-    exit 1
-}
-set ::env(MNX8_CLK_PERIOD) $clk_period
-read_sdc $sdc_path
-set_propagated_clock [all_clocks]
-
-foreach c {tt ff ss} {
-    if {[catch {read_spef $corner_opt $c $in_spef} sp_err]} {
-        puts "ERROR: read_spef $corner_opt $c failed: $sp_err"
+    if {[catch {read_db $in_odb} db_err]} {
+        puts "ERROR: read_db $in_odb failed: $db_err"
         exit 1
+    }
+    set ::env(MNX8_CLK_PERIOD) $clk_period
+    read_sdc $sdc_path
+    set_propagated_clock [all_clocks]
+    foreach c {tt ff ss} {
+        if {[catch {read_spef -corner $c $in_spef} sp_err]} {
+            puts "ERROR: read_spef -corner $c failed: $sp_err"
+            exit 1
+        }
     }
 }
 
