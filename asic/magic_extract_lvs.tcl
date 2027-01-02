@@ -20,10 +20,15 @@ if {![file exists $gds_in] || [file size $gds_in] == 0} {
 puts "=== Magic LVS Extraction: $gds_in ==="
 gds flatglob *__fill_*
 gds flatglob *__decap_*
+gds flatglob VIA_*
 gds read $gds_in
 load processor_top
 select top cell
 extract path $ext_dir
+extract do local
+extract no capacitance
+extract no coupling
+extract no resistance
 extract all
 ext2spice lvs
 ext2spice -p $ext_dir -o $spice_out
